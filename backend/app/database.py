@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 from app.config import settings
 
@@ -6,38 +6,51 @@ engine = create_engine(
     settings.DATABASE_URL,
     pool_size=20,
     max_overflow=10,
-    pool_pre_ping=True
+    pool_pre_ping=True,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
+# Allow test suites to override SessionLocal for in-memory databases
+SessionOverride = None
+
+def get_session_local():
+    """Returns SessionLocal or test override."""
+    if SessionOverride is not None:
+        return SessionOverride()
+    return SessionLocal()
+
 Base = declarative_base()
 
+
 def get_db():
-    db = SessionLocal()
+    db = get_session_local()
     try:
         yield db
     finally:
         db.close()
 
+
 def init_db():
-    # Attempt to create pgvector extension if postgres is active
-    # This runs under migration or direct startup
-    from sqlalchemy import text
+    """Creates all tables. Imports models here to register them on Base before create_all."""
+    # Attempt pgvector extension — harmless if Postgres doesn't support it
     db = SessionLocal()
     try:
         db.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
         db.commit()
-    except Exception as e:
-        print(f"Skipping vector extension creation: {e}")
+    except Exception:
         db.rollback()
     finally:
         db.close()
-    
-    # Import all models to register them on Base
-    from app.models.incident import Incident
-    from app.models.approval import Approval
-    from app.models.audit import AuditLog
-    from app.models.memory import KnowledgeMemory
-    
+
+    # Import models so SQLAlchemy registers them on Base.metadata
+    from app.models.incident import Incident  # noqa: F401
+    from app.models.approval import Approval  # noqa: F401
+    from app.models.audit import AuditLog     # noqa: F401
+    from app.models.memory import KnowledgeMemory  # noqa: F401
+    from app.models.organization import Organization  # noqa: F401
+    from app.models.user import User, Notification  # noqa: F401
+    from app.models.webhook import Webhook, EventLog, Rollback, VersionHistory  # noqa: F401
+    from app.models.integration import Integration  # noqa: F401
+
     Base.metadata.create_all(bind=engine)

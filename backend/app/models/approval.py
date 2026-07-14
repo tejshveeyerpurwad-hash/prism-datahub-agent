@@ -4,16 +4,17 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from app.database import Base
 
+
 class Approval(Base):
     __tablename__ = "approvals"
 
-    id = Column(UUID(as_uuid=True), primary key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     incident_id = Column(UUID(as_uuid=True), ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False)
     agent_name = Column(String(100), nullable=False)
     action_type = Column(String(100), nullable=False)  # 'git_pr', 'schema_migration', 'rollback'
-    details = Column(JSON, nullable=False)            # e.g., {"diff": "...", "target_branch": "..."}
+    details = Column(JSON, nullable=False)
     status = Column(String(20), nullable=False, default="pending")  # 'pending', 'approved', 'rejected'
-    
+
     requested_at = Column(DateTime(timezone=True), server_default=func.now())
     decided_at = Column(DateTime(timezone=True), nullable=True)
     decided_by = Column(String(100), nullable=True)
@@ -32,5 +33,5 @@ class Approval(Base):
             "requested_at": self.requested_at.isoformat() if self.requested_at else None,
             "decided_at": self.decided_at.isoformat() if self.decided_at else None,
             "decided_by": self.decided_by,
-            "comments": self.comments
+            "comments": self.comments,
         }

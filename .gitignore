@@ -141,3 +141,13 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# PRISM specific
+backend/*.db
+backend/*.sqlite3
+backend/__pycache__/
+backend/app/__pycache__/
+backend/app/**/__pycache__/
+backend/.pytest_cache/
+frontend/dist/
+*.egg-info/

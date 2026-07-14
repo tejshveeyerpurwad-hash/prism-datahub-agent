@@ -1,122 +1,149 @@
 import React from 'react';
-import { 
-  ShieldAlert, 
-  Activity, 
-  Network, 
-  KeyRound, 
-  BrainCircuit, 
-  Terminal, 
-  Coins 
+import {
+  ShieldAlert,
+  Activity,
+  Network,
+  KeyRound,
+  BrainCircuit,
+  Settings,
+  LogOut,
+  User,
 } from 'lucide-react';
+import { NotificationCenter } from './NotificationCenter';
+import { useAuth } from '../services/AuthContext';
 
 interface AppLayoutProps {
   children: React.ReactNode;
   activeTab: string;
   setActiveTab: (tab: string) => void;
   healthScore: number;
+  backendOnline?: boolean;
 }
 
-export const AppLayout: React.FC<AppLayoutProps> = ({ 
-  children, 
-  activeTab, 
-  setActiveTab, 
-  healthScore 
+const menuItems = [
+  { id: 'dashboard', label: 'Executive Intelligence', icon: Activity },
+  { id: 'incidents', label: 'Incident Timeline', icon: ShieldAlert },
+  { id: 'lineage', label: 'Graph Explorer', icon: Network },
+  { id: 'approvals', label: 'Approval Gates', icon: KeyRound },
+  { id: 'memory', label: 'Enterprise Memory', icon: BrainCircuit },
+  { id: 'admin', label: 'Settings', icon: Settings },
+];
+
+export const AppLayout: React.FC<AppLayoutProps> = ({
+  children,
+  activeTab,
+  setActiveTab,
+  healthScore,
+  backendOnline = false,
 }) => {
-  const menuItems = [
-    { id: 'dashboard', label: 'Executive Intelligence', icon: Activity },
-    { id: 'incidents', label: 'Incident Timeline', icon: ShieldAlert },
-    { id: 'lineage', label: 'Graph Explorer', icon: Network },
-    { id: 'approvals', label: 'Approval Gates', icon: KeyRound },
-    { id: 'memory', label: 'Enterprise Memory', icon: BrainCircuit },
-  ];
+  const { user, logout } = useAuth();
+  const activeLabel = menuItems.find((m) => m.id === activeTab)?.label ?? 'PRISM';
+
+  const healthColor =
+    healthScore >= 80 ? 'bg-emerald-500' : healthScore >= 60 ? 'bg-amber-500' : 'bg-red-500';
+  const healthTextColor =
+    healthScore >= 80
+      ? 'bg-emerald-950 text-emerald-400 border-emerald-800'
+      : healthScore >= 60
+      ? 'bg-amber-950 text-amber-400 border-amber-800'
+      : 'bg-red-950 text-red-400 border-red-800';
 
   return (
-    <div className="flex h-screen bg-[#09090b] text-[#fafafa] font-sans overflow-hidden">
-      {/* Sidebar Navigation */}
-      <aside className="w-64 border-r border-[#27272a] bg-[#0c0c0e] flex flex-col justify-between">
-        <div>
-          {/* Logo Header */}
-          <div className="p-6 border-b border-[#27272a] flex items-center space-x-3">
-            <div className="h-8 w-8 brand-gradient rounded flex items-center justify-center glow-indigo">
-              <span className="font-semibold text-white text-base">P</span>
-            </div>
-            <div>
-              <h1 className="font-semibold text-sm tracking-wide Outfit uppercase">PRISM</h1>
-              <span className="text-[10px] text-zinc-500 font-mono">v1.0.0-hackathon</span>
-            </div>
+    <div className="flex h-screen bg-[#09090b] text-[#fafafa] overflow-hidden">
+      {/* ── Sidebar ─────────────────────────────────────────────────────────── */}
+      <aside className="w-64 border-r border-zinc-800/60 bg-[#0c0c0e] flex flex-col flex-shrink-0">
+        {/* Logo */}
+        <div className="p-5 border-b border-zinc-800/60 flex items-center space-x-3">
+          <div className="h-8 w-8 brand-gradient rounded-lg flex items-center justify-center glow-indigo flex-shrink-0">
+            <span className="font-bold text-white text-sm">P</span>
           </div>
-
-          {/* Menu Items */}
-          <nav className="p-4 space-y-1">
-            {menuItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all duration-200 ${
-                    isActive 
-                      ? 'bg-zinc-800 text-white border-l-2 border-primary' 
-                      : 'text-zinc-400 hover:bg-zinc-900 hover:text-white'
-                  }`}
-                >
-                  <Icon className={`h-4 w-4 ${isActive ? 'text-primary' : ''}`} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <div>
+            <h1 className="font-semibold text-sm tracking-widest text-white uppercase">PRISM</h1>
+            <span className="text-[9px] text-zinc-500 font-mono">Autonomous Intelligence</span>
+          </div>
         </div>
 
-        {/* Global Security / Status Indicator */}
-        <div className="p-4 border-t border-[#27272a] bg-[#09090b]/50">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] text-zinc-500 uppercase tracking-wider">Platform Health</span>
-            <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
-              healthScore >= 85 ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' :
-              healthScore >= 60 ? 'bg-amber-950 text-amber-400 border border-amber-800' :
-              'bg-red-950 text-red-400 border border-red-800'
-            }`}>
+        {/* Nav */}
+        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
+          {menuItems.map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                onClick={() => setActiveTab(id)}
+                className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-all duration-150 text-left ${
+                  active
+                    ? 'bg-zinc-800/80 text-white border-l-2 border-primary pl-2.5'
+                    : 'text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200'
+                }`}
+              >
+                <Icon className={`h-4 w-4 flex-shrink-0 ${active ? 'text-primary' : ''}`} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* User section */}
+        <div className="p-3 border-t border-zinc-800/60">
+          {user && (
+            <div className="flex items-center space-x-3 px-3 py-2">
+              <div className="h-7 w-7 rounded-full bg-zinc-800 flex items-center justify-center">
+                <User className="h-3.5 w-3.5 text-zinc-400" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-[11px] font-medium text-zinc-300 truncate">{user.full_name || user.username}</p>
+                <p className="text-[9px] text-zinc-500 font-mono truncate">{user.email}</p>
+              </div>
+              <button onClick={logout} className="text-zinc-500 hover:text-red-400 transition-colors" title="Sign out">
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Status footer */}
+        <div className="p-4 border-t border-zinc-800/60 bg-zinc-950/30 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[9px] text-zinc-500 uppercase tracking-wider">Platform Health</span>
+            <span className={`text-[9px] px-1.5 py-0.5 rounded border font-mono ${healthTextColor}`}>
               {healthScore}%
             </span>
           </div>
           <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
-            <div 
-              className={`h-full transition-all duration-500 ${
-                healthScore >= 85 ? 'bg-emerald-500' :
-                healthScore >= 60 ? 'bg-amber-500' :
-                'bg-red-500'
-              }`}
+            <div
+              className={`h-full transition-all duration-700 rounded-full ${healthColor}`}
               style={{ width: `${healthScore}%` }}
             />
           </div>
-          <div className="mt-3 flex items-center justify-between text-[9px] text-zinc-500 font-mono">
-            <div className="flex items-center space-x-1">
-              <Terminal className="h-3 w-3" />
-              <span>GMS: Mock Mode</span>
+          <div className="flex items-center justify-between text-[9px] text-zinc-600 font-mono">
+            <span>v1.0.0</span>
+            <div className={`flex items-center space-x-1 ${backendOnline ? 'text-emerald-500' : 'text-zinc-600'}`}>
+              <span>{backendOnline ? 'API Online' : 'Demo Mode'}</span>
             </div>
-            <span>Docker Ready</span>
           </div>
         </div>
       </aside>
 
-      {/* Main Panel Content container */}
-      <main className="flex-1 flex flex-col overflow-hidden bg-background">
-        <header className="h-16 border-b border-[#27272a] bg-[#0c0c0e] flex items-center justify-between px-8">
-          <h2 className="text-sm font-semibold tracking-wide capitalize text-zinc-200">
-            {menuItems.find(m => m.id === activeTab)?.label}
-          </h2>
-          <div className="flex items-center space-x-3 text-xs text-zinc-400">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>DataHub Agent Active</span>
+      {/* ── Main Content ────────────────────────────────────────────────────── */}
+      <div className="flex-1 flex flex-col overflow-hidden">
+        {/* Top bar */}
+        <header className="h-14 border-b border-zinc-800/60 bg-[#0c0c0e]/80 flex items-center justify-between px-6 flex-shrink-0">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-100">{activeLabel}</h2>
+          </div>
+          <div className="flex items-center space-x-4">
+            <NotificationCenter />
           </div>
         </header>
-        <div className="flex-1 overflow-y-auto p-8">
+
+        {/* Page Content */}
+        <main className="flex-1 overflow-y-auto p-6">
           {children}
-        </div>
-      </main>
+        </main>
+      </div>
     </div>
   );
 };
+
 export default AppLayout;

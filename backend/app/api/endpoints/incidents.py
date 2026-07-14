@@ -1,8 +1,9 @@
 import asyncio
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 from typing import List
-from app.database import get_db, SessionLocal
+from app.database import get_db, get_session_local
 from app.models.incident import Incident
 from app.schemas.incident import IncidentTrigger, IncidentResponse, IncidentUpdate
 from app.agents.graph import prism_graph
@@ -11,7 +12,7 @@ router = APIRouter()
 
 async def run_prism_agent_pipeline(incident_id: str, urn: str, alert_source: str):
     """Asynchronously coordinates the LangGraph state transitions and stores agent findings."""
-    db = SessionLocal()
+    db = get_session_local()
     try:
         initial_state = {
             "incident_id": incident_id,
@@ -33,8 +34,8 @@ async def run_prism_agent_pipeline(incident_id: str, urn: str, alert_source: str
         # Invoke LangGraph orchestrator
         final_state = await prism_graph.ainvoke(initial_state)
         
-        # Update incident record in database
-        incident = db.query(Incident).filter(Incident.id == incident_id).first()
+        # Update incident record in database using UUID
+        incident = db.query(Incident).filter(Incident.id == uuid.UUID(incident_id)).first()
         if incident:
             incident.status = final_state.get("execution_status", "resolved").lower()
             incident.severity = final_state.get("risk_level", "low").lower()
@@ -43,11 +44,11 @@ async def run_prism_agent_pipeline(incident_id: str, urn: str, alert_source: str
             incident.failure_prediction = final_state.get("failure_prediction")
             incident.root_causes = final_state.get("root_causes")
             incident.repair_plan = final_state.get("repair_plan")
+            incident.execution_results = final_state.get("execution_results")
             db.commit()
     except Exception as e:
         print(f"Error executing agent pipeline for incident {incident_id}: {e}")
-        # Mark incident status as failed
-        incident = db.query(Incident).filter(Incident.id == incident_id).first()
+        incident = db.query(Incident).filter(Incident.id == uuid.UUID(incident_id)).first()
         if incident:
             incident.status = "failed"
             db.commit()

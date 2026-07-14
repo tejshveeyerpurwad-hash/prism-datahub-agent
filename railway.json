@@ -1,0 +1,28 @@
+build:
+  docker:
+    web: backend/Dockerfile
+  config:
+    python_version: "3.11"
+
+deploy:
+  healthcheck:
+    path: /
+    interval: 10s
+    timeout: 5s
+    retries: 3
+  startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+  env:
+    - key: DATABASE_URL
+      fromDatabase:
+        name: prism-db
+        property: connectionString
+    - key: REDIS_URL
+      fromResource:
+        name: prism-redis
+        property: connectionString
+    - key: JWT_SECRET_KEY
+      generator: secret
+    - key: OPENAI_API_KEY
+      value: ""
+    - key: DATAHUB_GMS_URL
+      value: ""

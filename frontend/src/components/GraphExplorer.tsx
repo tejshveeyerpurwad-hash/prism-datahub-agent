@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
-import { Network, ArrowRight, ShieldAlert, Loader2 } from 'lucide-react';
+import { Network, ShieldAlert, Loader2 } from 'lucide-react';
 
 export const GraphExplorer: React.FC = () => {
   const [urn, setUrn] = useState('urn:li:dataset:(urn:li:dataPlatform:snowflake,db.public.orders,PROD)');

@@ -19,8 +19,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({
   const getPendingApprovals = () => approvals.filter((a) => a.status === 'pending');
   const getProcessedApprovals = () => approvals.filter((a) => a.status !== 'pending');
 
-  const renderDiff = (diffText: string) => {
-    if (!diffText) return null;
+  const renderDiff = (diffText: unknown) => {
+    if (typeof diffText !== 'string') return null;
     const lines = diffText.split('\n');
     return (
       <div className="bg-[#09090b] border border-zinc-800 rounded font-mono text-[10px] leading-relaxed p-4 overflow-x-auto max-h-[350px]">
@@ -143,23 +143,23 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({
                 <div className="bg-zinc-900/60 border border-zinc-800 p-4 rounded text-xs space-y-2 font-mono text-zinc-400">
                   {selectedApproval.action_type === 'git_pr' ? (
                     <>
-                      <p><strong>Target Repository:</strong> {selectedApproval.details.repo}</p>
-                      <p><strong>Target File:</strong> {selectedApproval.details.file_path}</p>
-                      <p><strong>Message:</strong> {selectedApproval.details.commit_message}</p>
+                      <p><strong>Target Repository:</strong> {String(selectedApproval.details.repo ?? '')}</p>
+                      <p><strong>Target File:</strong> {String(selectedApproval.details.file_path ?? '')}</p>
+                      <p><strong>Message:</strong> {String(selectedApproval.details.commit_message ?? '')}</p>
                     </>
                   ) : (
                     <>
                       <p><strong>Direct SQL Command:</strong></p>
-                      <code className="text-amber-400 block mt-1">{selectedApproval.details.sql}</code>
+                      <code className="text-amber-400 block mt-1">{String(selectedApproval.details.sql ?? '')}</code>
                     </>
                   )}
                 </div>
               </div>
 
-              {selectedApproval.details.diff && (
+              {Boolean(selectedApproval.details.diff) && (
                 <div>
                   <h4 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">Automated Code Patch Diff</h4>
-                  {renderDiff(selectedApproval.details.diff)}
+                  {renderDiff(String(selectedApproval.details.diff))}
                 </div>
               )}
             </div>

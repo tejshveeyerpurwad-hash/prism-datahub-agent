@@ -1,8 +1,9 @@
 import datetime
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 from typing import List
-from app.database import get_db, SessionLocal
+from app.database import get_db, get_session_local
 from app.models.approval import Approval
 from app.models.incident import Incident
 from app.schemas.approval import ApprovalAction, ApprovalResponse
@@ -12,9 +13,9 @@ router = APIRouter()
 
 async def resume_agent_pipeline(incident_id: str, decided_by: str, comments: str):
     """Resumes the LangGraph execution flow after approval validation."""
-    db = SessionLocal()
+    db = get_session_local()
     try:
-        incident = db.query(Incident).filter(Incident.id == incident_id).first()
+        incident = db.query(Incident).filter(Incident.id == uuid.UUID(incident_id)).first()
         if not incident:
             print(f"Error resuming pipeline: Incident {incident_id} not found.")
             return

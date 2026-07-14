@@ -9,21 +9,16 @@ try:
 except ImportError:
     HAS_PGVECTOR = False
 
+
 class KnowledgeMemory(Base):
     __tablename__ = "knowledge_memory"
 
-    id = Column(UUID(as_uuid=True), primary key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     urn = Column(String(512), nullable=True, index=True)
     topic = Column(String(256), nullable=False)
     content = Column(Text, nullable=False)
-    
-    if HAS_PGVECTOR:
-        embedding = Column(Vector(1536), nullable=True)
-    else:
-        # Fallback to JSON list of floats if pgvector isn't loaded
-        embedding = Column(JSON, nullable=True)
-        
-    metadata_fields = Column(JSON, nullable=True) # Using metadata_fields to avoid collision with Base.metadata
+    embedding = Column(JSON, nullable=True)  # stored as JSON list; pgvector used at query time if available
+    metadata_fields = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     def to_dict(self):
@@ -33,5 +28,5 @@ class KnowledgeMemory(Base):
             "topic": self.topic,
             "content": self.content,
             "metadata_fields": self.metadata_fields,
-            "created_at": self.created_at.isoformat() if self.created_at else None
+            "created_at": self.created_at.isoformat() if self.created_at else None,
         }
