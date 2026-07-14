@@ -1,13 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Query
-from sqlalchemy.orm import Session
+import logging
 from typing import List, Optional
+from fastapi import APIRouter, Depends, Request, BackgroundTasks, Query
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.webhook import Webhook, EventLog
 from app.models.user import User
+from app.models.webhook import Webhook, EventLog
 from app.core.auth import AuthService, AuditService
+from app.core.errors import NotFoundError, ForbiddenError, ValidationError, get_request_id
 
+logger = logging.getLogger("prism.webhooks")
 router = APIRouter()
 
 
@@ -15,10 +18,6 @@ class WebhookCreate(BaseModel):
     name: str
     url: str
     events: List[str]
-    secret: Optional[str] = None
-    headers: Optional[dict] = None
-    retry_count: Optional[int] = 3
-    timeout_seconds: Optional[int] = 30
 
 
 class WebhookUpdate(BaseModel):
@@ -26,131 +25,83 @@ class WebhookUpdate(BaseModel):
     url: Optional[str] = None
     events: Optional[List[str]] = None
     is_active: Optional[bool] = None
-    headers: Optional[dict] = None
-    retry_count: Optional[int] = None
-    timeout_seconds: Optional[int] = None
 
 
-@router.get("/")
-def list_webhooks(request: Request, db: Session = Depends(get_db)):
+def _get_admin_user(request: Request, db: Session) -> User:
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
     user = db.query(User).filter(User.id == token_data["sub"]).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
+    if not user.is_superuser:
+        raise ForbiddenError(message="Admin access required.", error_code="FORBIDDEN")
+    return user
 
-    query = db.query(Webhook)
-    if user.organization_id:
-        query = query.filter(Webhook.organization_id == user.organization_id)
-    return [w.to_dict() for w in query.all()]
+
+@router.get("/")
+def list_webhooks(
+    request: Request,
+    db: Session = Depends(get_db),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    _get_admin_user(request, db)
+    total = db.query(Webhook).count()
+    webhooks = db.query(Webhook).order_by(Webhook.created_at.desc()).offset(offset).limit(limit).all()
+    return {"total": total, "limit": limit, "offset": offset, "data": [w.to_dict() for w in webhooks]}
 
 
 @router.post("/")
 def create_webhook(payload: WebhookCreate, request: Request, db: Session = Depends(get_db)):
-    token = request.headers.get("Authorization", "").replace("Bearer ", "")
-    token_data = AuthService.decode_token(token)
-    user = db.query(User).filter(User.id == token_data["sub"]).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-
+    user = _get_admin_user(request, db)
     webhook = Webhook(
         organization_id=user.organization_id,
-        **payload.model_dump(),
+        name=payload.name,
+        url=payload.url,
+        events=payload.events,
     )
     db.add(webhook)
     db.commit()
     db.refresh(webhook)
-
-    AuditService.log_event(
-        event_type="webhook.created",
-        action="create",
-        actor_id=str(user.id),
-        resource_id=str(webhook.id),
-        resource_type="webhook",
-        organization_id=str(user.organization_id) if user.organization_id else None,
-    )
-
+    AuditService.log_event(event_type="webhook.created", action="create", actor_id=str(user.id), resource_id=str(webhook.id), resource_type="webhook")
     return webhook.to_dict()
 
 
-@router.get("/{webhook_id}")
-def get_webhook(webhook_id: str, db: Session = Depends(get_db)):
-    webhook = db.query(Webhook).filter(Webhook.id == webhook_id).first()
+@router.post("/{id}/test")
+def test_webhook(id: str, request: Request, db: Session = Depends(get_db)):
+    _get_admin_user(request, db)
+    webhook = db.query(Webhook).filter(Webhook.id == id).first()
     if not webhook:
-        raise HTTPException(status_code=404, detail="Webhook not found")
-    return webhook.to_dict()
+        raise NotFoundError(message="Webhook not found.", error_code="WEBHOOK_NOT_FOUND")
+    import httpx
+    try:
+        resp = httpx.post(webhook.url, json={"event": "test", "data": {"message": "PRISM webhook test"}}, timeout=10)
+        return {"status": "success" if resp.is_success else "failed", "status_code": resp.status_code}
+    except Exception as e:
+        return {"status": "failed", "error": str(e)[:200]}
 
 
-@router.patch("/{webhook_id}")
-def update_webhook(webhook_id: str, payload: WebhookUpdate, request: Request, db: Session = Depends(get_db)):
-    webhook = db.query(Webhook).filter(Webhook.id == webhook_id).first()
+@router.delete("/{id}")
+def delete_webhook(id: str, request: Request, db: Session = Depends(get_db)):
+    user = _get_admin_user(request, db)
+    webhook = db.query(Webhook).filter(Webhook.id == id).first()
     if not webhook:
-        raise HTTPException(status_code=404, detail="Webhook not found")
-
-    update_data = payload.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(webhook, key, value)
-    db.commit()
-    db.refresh(webhook)
-
-    return webhook.to_dict()
-
-
-@router.delete("/{webhook_id}")
-def delete_webhook(webhook_id: str, request: Request, db: Session = Depends(get_db)):
-    webhook = db.query(Webhook).filter(Webhook.id == webhook_id).first()
-    if not webhook:
-        raise HTTPException(status_code=404, detail="Webhook not found")
+        raise NotFoundError(message="Webhook not found.", error_code="WEBHOOK_NOT_FOUND")
     db.delete(webhook)
     db.commit()
-    return {"status": "deleted"}
-
-
-@router.post("/{webhook_id}/test")
-async def test_webhook(webhook_id: str, request: Request, db: Session = Depends(get_db)):
-    import httpx
-
-    webhook = db.query(Webhook).filter(Webhook.id == webhook_id).first()
-    if not webhook:
-        raise HTTPException(status_code=404, detail="Webhook not found")
-
-    test_payload = {
-        "event": "test",
-        "source": "prism",
-        "timestamp": __import__("datetime").datetime.now(__import__("zoneinfo").ZoneInfo("UTC")).isoformat(),
-        "data": {"message": "This is a test webhook from PRISM"}
-    }
-
-    headers = webhook.headers or {}
-    headers["Content-Type"] = "application/json"
-
-    async with httpx.AsyncClient(timeout=webhook.timeout_seconds or 30) as client:
-        try:
-            res = await client.post(webhook.url, json=test_payload, headers=headers)
-            return {"status": "sent", "response_code": res.status_code, "response_body": res.text[:500]}
-        except Exception as e:
-            return {"status": "failed", "error": str(e)}
+    AuditService.log_event(event_type="webhook.deleted", action="delete", actor_id=str(user.id), resource_id=str(id), resource_type="webhook")
+    return {"status": "success", "message": "Webhook deleted."}
 
 
 @router.get("/events")
-def list_events(
-    request: Request,
-    db: Session = Depends(get_db),
-    event_type: Optional[str] = Query(None),
-    limit: int = Query(50),
-    offset: int = Query(0),
-):
-    token = request.headers.get("Authorization", "").replace("Bearer ", "")
-    token_data = AuthService.decode_token(token)
-    user = db.query(User).filter(User.id == token_data["sub"]).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    query = db.query(EventLog)
-    if user.organization_id:
-        query = query.filter(EventLog.organization_id == user.organization_id)
-    if event_type:
-        query = query.filter(EventLog.event_type == event_type)
-    query = query.order_by(EventLog.created_at.desc()).offset(offset).limit(limit)
-
-    return [e.to_dict() for e in query.all()]
+def list_event_types():
+    return {
+        "events": [
+            "incident.created", "incident.resolved", "incident.failed",
+            "approval.requested", "approval.completed",
+            "rollback.executed", "rollback.failed",
+            "memory.created", "user.login", "user.registered",
+            "integration.verified", "webhook.test",
+            "alert.critical", "alert.high", "alert.medium",
+        ]
+    }

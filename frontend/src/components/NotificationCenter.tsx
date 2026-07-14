@@ -16,8 +16,8 @@ export const NotificationCenter: React.FC = () => {
         api.listNotifications(true),
         api.getUnreadCount(),
       ]);
-      setNotifications(notifs);
-      setUnreadCount(count);
+      setNotifications(notifs.data || []);
+      setUnreadCount(count.unread_count || 0);
     } catch {
       // ignore
     }

@@ -92,9 +92,20 @@ export interface DashboardSummary {
   active_risk_index: number;
   monthly_saved_dollars: number;
   governance_violations: number;
+  data_trust_score: number;
+  compliance_score: number;
+  mttr_minutes: number;
+  predicted_failures_7d: number;
+  total_incidents: number;
+  resolved_incidents: number;
+  failed_incidents: number;
+  investigating_incidents: number;
+  pending_approval_count: number;
   incident_funnel: {
     total: number;
     resolved: number;
+    failed: number;
+    investigating: number;
     pending_gatekeeper: number;
   };
 }
@@ -105,6 +116,8 @@ export interface RiskHeatPoint {
   x_failure_risk: number;
   y_usage_intensity: number;
   severity_weight: string;
+  status?: string;
+  risk_score?: number;
 }
 
 export interface KnowledgeMemory {
@@ -129,6 +142,8 @@ export interface User {
   is_superuser: boolean;
   permissions: string[];
   preferences: Record<string, unknown>;
+  email_verified: boolean;
+  sso_provider: string | null;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
@@ -226,4 +241,37 @@ export interface TokenResponse {
   refresh_token: string;
   token_type: string;
   user: User;
+  request_id?: string;
 }
+
+export interface ApiError {
+  error: boolean;
+  message: string;
+  code: string;
+  request_id: string;
+  details: Record<string, unknown>;
+}
+
+export interface PasswordStrength {
+  score: number;
+  label: string;
+  errors: string[];
+}
+
+export interface PaginatedResponse<T> {
+  total: number;
+  limit: number;
+  offset: number;
+  data: T[];
+}
+
+export interface SessionValidation {
+  valid: boolean;
+  message?: string;
+  user_id?: string;
+  role?: string;
+  session_age_seconds?: number;
+  expires_at?: string;
+}
+
+export type PageType = 'login' | 'register' | 'forgot-password' | 'reset-password' | 'verify-email';

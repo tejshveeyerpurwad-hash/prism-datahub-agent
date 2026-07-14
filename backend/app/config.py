@@ -25,6 +25,26 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "prism-dev-secret-change-in-production")
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    REMEMBER_ME_EXPIRE_DAYS: int = 30
+    SESSION_TIMEOUT_MINUTES: int = 480  # 8 hours of inactivity
+
+    # Email Verification
+    EMAIL_VERIFICATION_REQUIRED: bool = False
+    VERIFICATION_TOKEN_EXPIRE_HOURS: int = 48
+    FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
+    # Password Reset
+    RESET_TOKEN_EXPIRE_HOURS: int = 1
+
+    # SSO / OAuth (SSO-ready architecture)
+    SSO_GOOGLE_CLIENT_ID: str = os.getenv("SSO_GOOGLE_CLIENT_ID", "")
+    SSO_GOOGLE_CLIENT_SECRET: str = os.getenv("SSO_GOOGLE_CLIENT_SECRET", "")
+    SSO_MICROSOFT_CLIENT_ID: str = os.getenv("SSO_MICROSOFT_CLIENT_ID", "")
+    SSO_MICROSOFT_CLIENT_SECRET: str = os.getenv("SSO_MICROSOFT_CLIENT_SECRET", "")
+    SSO_MICROSOFT_TENANT_ID: str = os.getenv("SSO_MICROSOFT_TENANT_ID", "common")
+    SSO_GITHUB_CLIENT_ID: str = os.getenv("SSO_GITHUB_CLIENT_ID", "")
+    SSO_GITHUB_CLIENT_SECRET: str = os.getenv("SSO_GITHUB_CLIENT_SECRET", "")
 
     # Slack Integration
     SLACK_WEBHOOK_URL: str = os.getenv("SLACK_WEBHOOK_URL", "")

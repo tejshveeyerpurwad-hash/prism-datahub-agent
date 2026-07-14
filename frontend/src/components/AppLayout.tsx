@@ -1,13 +1,6 @@
 import React from 'react';
 import {
-  ShieldAlert,
-  Activity,
-  Network,
-  KeyRound,
-  BrainCircuit,
-  Settings,
-  LogOut,
-  User,
+  ShieldAlert, Activity, Network, KeyRound, BrainCircuit, Settings, LogOut, User,
 } from 'lucide-react';
 import { NotificationCenter } from './NotificationCenter';
 import { useAuth } from '../services/AuthContext';
@@ -30,29 +23,22 @@ const menuItems = [
 ];
 
 export const AppLayout: React.FC<AppLayoutProps> = ({
-  children,
-  activeTab,
-  setActiveTab,
-  healthScore,
-  backendOnline = false,
+  children, activeTab, setActiveTab, healthScore, backendOnline = false,
 }) => {
   const { user, logout } = useAuth();
-  const activeLabel = menuItems.find((m) => m.id === activeTab)?.label ?? 'PRISM';
+  const activeLabel = menuItems.find(m => m.id === activeTab)?.label ?? 'PRISM';
 
-  const healthColor =
-    healthScore >= 80 ? 'bg-emerald-500' : healthScore >= 60 ? 'bg-amber-500' : 'bg-red-500';
-  const healthTextColor =
-    healthScore >= 80
-      ? 'bg-emerald-950 text-emerald-400 border-emerald-800'
-      : healthScore >= 60
-      ? 'bg-amber-950 text-amber-400 border-amber-800'
-      : 'bg-red-950 text-red-400 border-red-800';
+  const healthColor = healthScore >= 80 ? 'bg-emerald-500' : healthScore >= 60 ? 'bg-amber-500' : 'bg-red-500';
+  const healthTextColor = healthScore >= 80
+    ? 'bg-emerald-950 text-emerald-400 border-emerald-800'
+    : healthScore >= 60
+    ? 'bg-amber-950 text-amber-400 border-amber-800'
+    : 'bg-red-950 text-red-400 border-red-800';
 
   return (
     <div className="flex h-screen bg-[#09090b] text-[#fafafa] overflow-hidden">
-      {/* ── Sidebar ─────────────────────────────────────────────────────────── */}
+      {/* Sidebar */}
       <aside className="w-64 border-r border-zinc-800/60 bg-[#0c0c0e] flex flex-col flex-shrink-0">
-        {/* Logo */}
         <div className="p-5 border-b border-zinc-800/60 flex items-center space-x-3">
           <div className="h-8 w-8 brand-gradient rounded-lg flex items-center justify-center glow-indigo flex-shrink-0">
             <span className="font-bold text-white text-sm">P</span>
@@ -63,14 +49,15 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           </div>
         </div>
 
-        {/* Nav */}
-        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
+        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto" role="navigation" aria-label="Main navigation">
           {menuItems.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
             return (
               <button
                 key={id}
                 onClick={() => setActiveTab(id)}
+                role="tab"
+                aria-selected={active}
                 className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-all duration-150 text-left ${
                   active
                     ? 'bg-zinc-800/80 text-white border-l-2 border-primary pl-2.5'
@@ -95,7 +82,12 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
                 <p className="text-[11px] font-medium text-zinc-300 truncate">{user.full_name || user.username}</p>
                 <p className="text-[9px] text-zinc-500 font-mono truncate">{user.email}</p>
               </div>
-              <button onClick={logout} className="text-zinc-500 hover:text-red-400 transition-colors" title="Sign out">
+              <button
+                onClick={logout}
+                className="text-zinc-500 hover:text-red-400 transition-colors"
+                title="Sign out"
+                aria-label="Sign out"
+              >
                 <LogOut className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -113,21 +105,21 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
             <div
               className={`h-full transition-all duration-700 rounded-full ${healthColor}`}
-              style={{ width: `${healthScore}%` }}
+              style={{ width: `${Math.max(healthScore, 5)}%` }}
             />
           </div>
           <div className="flex items-center justify-between text-[9px] text-zinc-600 font-mono">
             <span>v1.0.0</span>
-            <div className={`flex items-center space-x-1 ${backendOnline ? 'text-emerald-500' : 'text-zinc-600'}`}>
-              <span>{backendOnline ? 'API Online' : 'Demo Mode'}</span>
+            <div className={`flex items-center space-x-1 ${backendOnline ? 'text-emerald-500' : 'text-amber-500'}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${backendOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              <span>{backendOnline ? 'API Online' : 'Connecting...'}</span>
             </div>
           </div>
         </div>
       </aside>
 
-      {/* ── Main Content ────────────────────────────────────────────────────── */}
+      {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Top bar */}
         <header className="h-14 border-b border-zinc-800/60 bg-[#0c0c0e]/80 flex items-center justify-between px-6 flex-shrink-0">
           <div>
             <h2 className="text-sm font-semibold text-zinc-100">{activeLabel}</h2>
@@ -137,8 +129,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           </div>
         </header>
 
-        {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-6" role="main">
           {children}
         </main>
       </div>

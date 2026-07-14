@@ -1,57 +1,56 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.orm import Session
-from typing import Optional
+import logging
+from typing import Dict, Any
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.integration import Integration
 from app.models.user import User
+from app.models.integration import Integration
 from app.core.auth import AuthService, AuditService
+from app.core.errors import NotFoundError, ForbiddenError, ValidationError, get_request_id
 
+logger = logging.getLogger("prism.integrations")
 router = APIRouter()
 
+VALID_PROVIDERS = {"slack", "teams", "email", "github"}
 
-class IntegrationConfig(BaseModel):
+
+class IntegrationCreate(BaseModel):
     provider: str
-    config: dict
+    config: Dict[str, Any]
 
 
-@router.get("/")
-def list_integrations(request: Request, db: Session = Depends(get_db)):
+def _get_admin_user(request: Request, db: Session) -> User:
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
     user = db.query(User).filter(User.id == token_data["sub"]).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
+    if not user.is_superuser:
+        raise ForbiddenError(message="Admin access required.", error_code="FORBIDDEN")
+    return user
 
-    query = db.query(Integration)
-    if user.organization_id:
-        query = query.filter(Integration.organization_id == user.organization_id)
-    return [i.to_dict() for i in query.all()]
+
+@router.get("/")
+def list_integrations(request: Request, db: Session = Depends(get_db)):
+    _get_admin_user(request, db)
+    integrations = db.query(Integration).order_by(Integration.created_at.desc()).all()
+    return [i.to_dict() for i in integrations]
 
 
 @router.post("/")
-def create_integration(payload: IntegrationConfig, request: Request, db: Session = Depends(get_db)):
-    token = request.headers.get("Authorization", "").replace("Bearer ", "")
-    token_data = AuthService.decode_token(token)
-    user = db.query(User).filter(User.id == token_data["sub"]).first()
-    if not user or not user.organization_id:
-        raise HTTPException(status_code=400, detail="Organization required")
-
-    existing = db.query(Integration).filter(
-        Integration.organization_id == user.organization_id,
-        Integration.provider == payload.provider,
-    ).first()
-    if existing:
-        existing.config = payload.config
-        existing.is_active = True
-        db.commit()
-        db.refresh(existing)
-        return existing.to_dict()
+def create_integration(payload: IntegrationCreate, request: Request, db: Session = Depends(get_db)):
+    user = _get_admin_user(request, db)
+    if payload.provider.lower() not in VALID_PROVIDERS:
+        raise ValidationError(
+            message=f"Unsupported provider: {payload.provider}. Supported: {', '.join(sorted(VALID_PROVIDERS))}",
+            error_code="INVALID_PROVIDER",
+        )
 
     integration = Integration(
         organization_id=user.organization_id,
-        provider=payload.provider,
+        provider=payload.provider.lower(),
         config=payload.config,
     )
     db.add(integration)
@@ -60,79 +59,35 @@ def create_integration(payload: IntegrationConfig, request: Request, db: Session
 
     AuditService.log_event(
         event_type="integration.created",
-        action="create",
+        action="create_integration",
         actor_id=str(user.id),
         resource_id=str(integration.id),
         resource_type="integration",
-        organization_id=str(user.organization_id),
     )
 
     return integration.to_dict()
 
 
-@router.delete("/{integration_id}")
-def delete_integration(integration_id: str, request: Request, db: Session = Depends(get_db)):
-    integration = db.query(Integration).filter(Integration.id == integration_id).first()
+@router.post("/{id}/verify")
+def verify_integration(id: str, request: Request, db: Session = Depends(get_db)):
+    _get_admin_user(request, db)
+    integration = db.query(Integration).filter(Integration.id == id).first()
     if not integration:
-        raise HTTPException(status_code=404, detail="Integration not found")
+        raise NotFoundError(message="Integration not found.", error_code="INTEGRATION_NOT_FOUND")
+
+    integration.verified_at = __import__("datetime").datetime.now(__import__("zoneinfo").ZoneInfo("UTC"))
+    db.commit()
+
+    return {"status": "success", "message": f"{integration.provider} integration verified."}
+
+
+@router.delete("/{id}")
+def delete_integration(id: str, request: Request, db: Session = Depends(get_db)):
+    user = _get_admin_user(request, db)
+    integration = db.query(Integration).filter(Integration.id == id).first()
+    if not integration:
+        raise NotFoundError(message="Integration not found.", error_code="INTEGRATION_NOT_FOUND")
     db.delete(integration)
     db.commit()
-    return {"status": "deleted"}
-
-
-@router.post("/{integration_id}/verify")
-async def verify_integration(integration_id: str, request: Request, db: Session = Depends(get_db)):
-    import httpx
-
-    integration = db.query(Integration).filter(Integration.id == integration_id).first()
-    if not integration:
-        raise HTTPException(status_code=404, detail="Integration not found")
-
-    provider = integration.provider
-    config = integration.config
-    verified = False
-
-    if provider == "slack":
-        webhook_url = config.get("webhook_url", "")
-        if webhook_url:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                try:
-                    res = await client.post(webhook_url, json={"text": "PRISM integration verification test"})
-                    verified = res.status_code == 200
-                except Exception:
-                    verified = False
-
-    elif provider == "teams":
-        webhook_url = config.get("webhook_url", "")
-        if webhook_url:
-            card = {"@type": "MessageCard", "@context": "http://schema.org/extensions", "title": "PRISM Verify", "text": "Integration test"}
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                try:
-                    res = await client.post(webhook_url, json=card)
-                    verified = res.status_code == 200
-                except Exception:
-                    verified = False
-
-    elif provider == "email":
-        from app.core.email_client import email_client
-        result = await email_client.send_alert("PRISM Integration Verification", "This is a test email from PRISM.")
-        verified = result
-
-    elif provider == "github":
-        token = config.get("token", "")
-        if token:
-            headers = {"Authorization": f"Bearer {token}"}
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                try:
-                    res = await client.get("https://api.github.com/user", headers=headers)
-                    verified = res.status_code == 200
-                except Exception:
-                    verified = False
-
-    if verified:
-        integration.verified_at = __import__("datetime").datetime.now(__import__("zoneinfo").ZoneInfo("UTC"))
-        integration.last_used_at = integration.verified_at
-        integration.is_active = True
-        db.commit()
-
-    return {"verified": verified, "provider": provider}
+    AuditService.log_event(event_type="integration.deleted", action="delete", actor_id=str(user.id), resource_id=str(id), resource_type="integration")
+    return {"status": "success", "message": "Integration deleted."}

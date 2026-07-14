@@ -9,6 +9,22 @@ class ApprovalAction(BaseModel):
     comments: Optional[str] = None
     decided_by: str
 
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, v: str) -> str:
+        v = v.lower()
+        if v not in ("approved", "rejected"):
+            raise ValueError("Status must be 'approved' or 'rejected'")
+        return v
+
+    @field_validator("decided_by")
+    @classmethod
+    def validate_decided_by(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 2:
+            raise ValueError("Decided by must be at least 2 characters")
+        return v
+
 
 class ApprovalResponse(BaseModel):
     id: str

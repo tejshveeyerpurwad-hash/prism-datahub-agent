@@ -2,11 +2,13 @@ import uuid
 import json
 import hashlib
 import hmac
+import secrets
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any, Callable
 from functools import wraps
 
-from fastapi import Depends, HTTPException, status, Request
+from fastapi import Depends, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -14,30 +16,75 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db, get_session_local
 from app.config import settings
+from app.core.errors import AuthError, ForbiddenError, NotFoundError, get_request_id
+
+logger = logging.getLogger("prism.auth")
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security = HTTPBearer(auto_error=False)
 
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60
-REFRESH_TOKEN_EXPIRE_DAYS = 7
+ALGORITHM = settings.JWT_ALGORITHM
+ACCESS_TOKEN_EXPIRE_MINUTES = settings.ACCESS_TOKEN_EXPIRE_MINUTES
+REFRESH_TOKEN_EXPIRE_DAYS = settings.REFRESH_TOKEN_EXPIRE_DAYS
+REMEMBER_ME_EXPIRE_DAYS = settings.REMEMBER_ME_EXPIRE_DAYS
 
 ROLES = {
     "admin": {"score": 100, "label": "Administrator", "permissions": ["*"]},
     "operator": {"score": 80, "label": "Operator", "permissions": [
         "incident:read", "incident:write", "approval:read", "approval:write",
         "memory:read", "memory:write", "dashboard:read", "lineage:read",
-        "notification:read", "rollback:execute", "integration:read"
+        "notification:read", "rollback:execute", "integration:read",
     ]},
     "engineer": {"score": 60, "label": "Engineer", "permissions": [
         "incident:read", "incident:write", "approval:read",
         "memory:read", "memory:write", "dashboard:read", "lineage:read",
-        "notification:read"
+        "notification:read",
     ]},
     "viewer": {"score": 40, "label": "Viewer", "permissions": [
-        "incident:read", "dashboard:read", "lineage:read", "memory:read"
+        "incident:read", "dashboard:read", "lineage:read", "memory:read",
     ]},
 }
+
+COMMON_PASSWORDS = {
+    "password", "password123", "123456", "12345678", "qwerty", "abc123",
+    "monkey", "letmein", "dragon", "111111", "baseball", "iloveyou",
+    "trustno1", "sunshine", "master", "welcome", "shadow", "ashley",
+    "football", "jesus", "michael", "ninja", "mustang", "password1",
+}
+
+
+def validate_password_strength(password: str) -> Dict[str, Any]:
+    errors = []
+    score = 0
+    if len(password) >= 8:
+        score += 1
+    else:
+        errors.append("At least 8 characters required")
+    if any(c.isupper() for c in password):
+        score += 1
+    else:
+        errors.append("Include an uppercase letter")
+    if any(c.islower() for c in password):
+        score += 1
+    else:
+        errors.append("Include a lowercase letter")
+    if any(c.isdigit() for c in password):
+        score += 1
+    else:
+        errors.append("Include a number")
+    if any(c in "!@#$%^&*()_+-=[]{}|;:',.<>?/~`" for c in password):
+        score += 1
+    else:
+        errors.append("Include a special character")
+    if password.lower() in COMMON_PASSWORDS:
+        errors.append("This password is too common")
+        score = max(0, score - 2)
+    labels = ["Very Weak", "Weak", "Fair", "Good", "Strong", "Very Strong"]
+    return {"score": min(score, 5), "label": labels[min(score, 5)], "errors": errors}
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class AuthService:
@@ -50,28 +97,34 @@ class AuthService:
         return pwd_context.verify(plain_password, hashed_password)
 
     @staticmethod
-    def create_access_token(user_id: str, role: str, organization_id: Optional[str] = None) -> str:
-        expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    def create_access_token(user_id: str, role: str, organization_id: Optional[str] = None, remember_me: bool = False) -> str:
+        expire_minutes = REMEMBER_ME_EXPIRE_DAYS * 24 * 60 if remember_me else ACCESS_TOKEN_EXPIRE_MINUTES
+        expire = datetime.now(timezone.utc) + timedelta(minutes=expire_minutes)
         payload = {
             "sub": user_id,
             "role": role,
             "org": organization_id,
             "exp": expire,
             "iat": datetime.now(timezone.utc),
-            "type": "access"
+            "type": "access",
+            "jti": uuid.uuid4().hex[:16],
         }
         return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=ALGORITHM)
 
     @staticmethod
-    def create_refresh_token(user_id: str) -> str:
-        expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    def create_refresh_token(user_id: str, remember_me: bool = False) -> str:
+        expire_days = REMEMBER_ME_EXPIRE_DAYS if remember_me else REFRESH_TOKEN_EXPIRE_DAYS
+        expire = datetime.now(timezone.utc) + timedelta(days=expire_days)
+        token_jti = uuid.uuid4().hex[:16]
         payload = {
             "sub": user_id,
             "exp": expire,
             "iat": datetime.now(timezone.utc),
-            "type": "refresh"
+            "type": "refresh",
+            "jti": token_jti,
         }
-        return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=ALGORITHM)
+        token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=ALGORITHM)
+        return token
 
     @staticmethod
     def decode_token(token: str) -> Dict[str, Any]:
@@ -79,27 +132,23 @@ class AuthService:
             payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[ALGORITHM])
             return payload
         except JWTError:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired token"
-            )
+            raise AuthError(message="Your session has expired. Please sign in again.", error_code="TOKEN_EXPIRED")
 
     @staticmethod
     def get_current_user(
         credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
-        db: Session = Depends(get_db)
+        db: Session = Depends(get_db),
     ) -> Any:
         if credentials is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Authentication required"
-            )
+            raise AuthError(message="Authentication required. Please provide a valid token.", error_code="AUTH_REQUIRED")
         payload = AuthService.decode_token(credentials.credentials)
         user_id = payload.get("sub")
         from app.models.user import User
         user = db.query(User).filter(User.id == user_id).first()
-        if not user or not user.is_active:
-            raise HTTPException(status_code=401, detail="User not found or inactive")
+        if not user:
+            raise AuthError(message="User account not found.", error_code="USER_NOT_FOUND")
+        if not user.is_active:
+            raise ForbiddenError(message="This account has been disabled. Contact your administrator.", error_code="ACCOUNT_DISABLED")
         return user
 
     @staticmethod
@@ -123,12 +172,24 @@ class AuthService:
                     idx = func.__code__.co_varnames.index("current_user")
                     user = list(args)[idx] if idx < len(args) else None
                 if not user:
-                    raise HTTPException(status_code=401, detail="Authentication required")
+                    raise AuthError(message="Authentication required.", error_code="AUTH_REQUIRED")
                 if not AuthService.has_permission(user, permission):
-                    raise HTTPException(status_code=403, detail=f"Insufficient permissions: {permission}")
+                    raise ForbiddenError(
+                        message=f"You do not have the '{permission}' permission required for this action.",
+                        error_code="INSUFFICIENT_PERMISSIONS",
+                        details={"required_permission": permission, "user_role": user.role},
+                    )
                 return await func(*args, **kwargs)
             return wrapper
         return decorator
+
+    @staticmethod
+    def generate_verification_token() -> str:
+        return secrets.token_urlsafe(48)
+
+    @staticmethod
+    def generate_reset_token() -> str:
+        return secrets.token_urlsafe(48)
 
 
 class AuditService:
@@ -167,7 +228,7 @@ class AuditService:
             db.commit()
         except Exception as e:
             db.rollback()
-            print(f"Audit log error: {e}")
+            logger.error("Audit log error: %s", e)
         finally:
             db.close()
 
@@ -205,12 +266,10 @@ class NotificationService:
             )
             db.add(notif)
             db.commit()
-
-            # Also dispatch external integrations if configured
             NotificationService._dispatch_external(user_id, title, message, severity, channel)
         except Exception as e:
             db.rollback()
-            print(f"Notification error: {e}")
+            logger.error("Notification error: %s", e)
         finally:
             db.close()
 
@@ -230,7 +289,7 @@ class NotificationService:
         try:
             users = db.query(User).filter(
                 User.organization_id == organization_id,
-                User.is_active == True
+                User.is_active == True,
             ).all()
             for user in users:
                 NotificationService.send_notification(
@@ -245,7 +304,7 @@ class NotificationService:
                     organization_id=organization_id,
                 )
         except Exception as e:
-            print(f"Organization notification error: {e}")
+            logger.error("Organization notification error: %s", e)
         finally:
             db.close()
 

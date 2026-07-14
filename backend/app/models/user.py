@@ -20,7 +20,16 @@ class User(Base):
     is_superuser = Column(Boolean, default=False, nullable=False)
     permissions = Column(JSON, nullable=True, default=list)
     preferences = Column(JSON, nullable=True, default=dict)
+    email_verified = Column(Boolean, default=False, nullable=False)
+    verification_token = Column(String(256), nullable=True)
+    verification_token_expires = Column(DateTime(timezone=True), nullable=True)
+    reset_token = Column(String(256), nullable=True)
+    reset_token_expires = Column(DateTime(timezone=True), nullable=True)
+    refresh_token_hash = Column(String(256), nullable=True)
+    sso_provider = Column(String(50), nullable=True)
+    sso_id = Column(String(256), nullable=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
+    last_activity_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -37,6 +46,8 @@ class User(Base):
             "is_superuser": self.is_superuser,
             "permissions": self.permissions,
             "preferences": self.preferences,
+            "email_verified": self.email_verified,
+            "sso_provider": self.sso_provider,
             "last_login_at": self.last_login_at.isoformat() if self.last_login_at else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,

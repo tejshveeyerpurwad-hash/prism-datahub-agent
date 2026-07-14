@@ -1,12 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+import logging
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Request, Query
+from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
-from typing import List, Optional
-from pydantic import BaseModel
 
 from app.database import get_db
 from app.models.user import User
 from app.core.auth import AuthService, AuditService
+from app.core.errors import NotFoundError, ForbiddenError, ValidationError, get_request_id
 
+logger = logging.getLogger("prism.users")
 router = APIRouter()
 
 
@@ -14,29 +18,34 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     role: Optional[str] = None
     is_active: Optional[bool] = None
-    permissions: Optional[List[str]] = None
-    preferences: Optional[dict] = None
+    permissions: Optional[list] = None
 
 
 @router.get("/")
-def list_users(request: Request, db: Session = Depends(get_db)):
+def list_users(
+    request: Request,
+    db: Session = Depends(get_db),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
     current_user = db.query(User).filter(User.id == token_data["sub"]).first()
-    if not current_user or (not current_user.is_superuser and current_user.role not in ("admin", "operator")):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
-
-    query = db.query(User)
-    if current_user.organization_id:
-        query = query.filter(User.organization_id == current_user.organization_id)
-    return [u.to_dict() for u in query.all()]
+    if not current_user or not current_user.is_superuser:
+        raise ForbiddenError(
+            message="Only administrators can list users.",
+            error_code="FORBIDDEN",
+        )
+    total = db.query(User).count()
+    users = db.query(User).order_by(User.created_at.desc()).offset(offset).limit(limit).all()
+    return {"total": total, "limit": limit, "offset": offset, "data": [u.to_dict() for u in users]}
 
 
 @router.get("/{user_id}")
-def get_user(user_id: str, db: Session = Depends(get_db)):
+def get_user(user_id: str, request: Request, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
     return user.to_dict()
 
 
@@ -45,13 +54,15 @@ def update_user(user_id: str, payload: UserUpdate, request: Request, db: Session
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
     current_user = db.query(User).filter(User.id == token_data["sub"]).first()
+    if not current_user or not current_user.is_superuser:
+        raise ForbiddenError(
+            message="Only administrators can update users.",
+            error_code="FORBIDDEN",
+        )
 
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    if str(user.id) != str(current_user.id) and not current_user.is_superuser:
-        raise HTTPException(status_code=403, detail="Access denied")
+        raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
 
     update_data = payload.model_dump(exclude_unset=True)
     for key, value in update_data.items():
@@ -61,7 +72,7 @@ def update_user(user_id: str, payload: UserUpdate, request: Request, db: Session
 
     AuditService.log_event(
         event_type="user.updated",
-        action="update",
+        action="update_user",
         actor_id=str(current_user.id),
         resource_id=str(user.id),
         resource_type="user",
@@ -75,23 +86,30 @@ def delete_user(user_id: str, request: Request, db: Session = Depends(get_db)):
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
     current_user = db.query(User).filter(User.id == token_data["sub"]).first()
-
     if not current_user or not current_user.is_superuser:
-        raise HTTPException(status_code=403, detail="Superuser access required")
+        raise ForbiddenError(
+            message="Only administrators can delete users.",
+            error_code="FORBIDDEN",
+        )
 
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
+    if user.is_superuser:
+        raise ValidationError(
+            message="Cannot delete a superuser account.",
+            error_code="CANNOT_DELETE_SUPERUSER",
+        )
 
     user.is_active = False
     db.commit()
 
     AuditService.log_event(
         event_type="user.deleted",
-        action="deactivate",
+        action="delete_user",
         actor_id=str(current_user.id),
         resource_id=str(user_id),
         resource_type="user",
     )
 
-    return {"status": "deactivated"}
+    return {"status": "success", "message": "User deactivated successfully."}

@@ -20,18 +20,37 @@ def test_read_root(client: TestClient):
     assert data["service"] == "PRISM"
 
 
+def test_health_endpoint(client: TestClient):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "healthy"
+
+
+def test_health_ready(client: TestClient):
+    response = client.get("/health/ready")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] in ("ready", "not_ready")
+
+
 def test_list_incidents(client: TestClient):
     response = client.get("/api/incidents")
     assert response.status_code == 200
     incidents = response.json()
-    assert isinstance(incidents, list)
+    assert isinstance(incidents, dict)
+    assert "data" in incidents
+    assert "total" in incidents
+    assert isinstance(incidents["data"], list)
 
 
 def test_list_approvals(client: TestClient):
     response = client.get("/api/approvals")
     assert response.status_code == 200
     approvals = response.json()
-    assert isinstance(approvals, list)
+    assert isinstance(approvals, dict)
+    assert "data" in approvals
+    assert "total" in approvals
+    assert isinstance(approvals["data"], list)
 
 
 def test_dashboard_summary(client: TestClient):
@@ -40,6 +59,9 @@ def test_dashboard_summary(client: TestClient):
     data = response.json()
     assert "global_health_score" in data
     assert "monthly_saved_dollars" in data
+    assert "mttr_minutes" in data
+    assert "data_trust_score" in data
+    assert "compliance_score" in data
 
 
 def test_mcp_tools(client: TestClient):
@@ -68,18 +90,53 @@ def test_auth_endpoints(client: TestClient):
     })
     # Should fail because user doesn't exist
     assert resp.status_code == 401
+    error = resp.json()
+    assert "error" in error
+    assert "request_id" in error
+
+
+def test_auth_register_and_login(client: TestClient):
+    # Register
+    reg = client.post("/api/auth/register", json={
+        "email": "test@prism.ai",
+        "username": "testuser",
+        "password": "StrongP@ss1",
+    })
+    assert reg.status_code == 200
+    data = reg.json()
+    assert "access_token" in data
+    assert "user" in data
+    assert data["user"]["email"] == "test@prism.ai"
+
+    # Login with same credentials
+    login = client.post("/api/auth/login", json={
+        "email": "test@prism.ai",
+        "password": "StrongP@ss1",
+    })
+    assert login.status_code == 200
+    data = login.json()
+    assert "access_token" in data
+    assert "request_id" in data
+
+
+def test_password_strength(client: TestClient):
+    resp = client.post("/api/auth/check-password-strength", json={"password": "weak"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "score" in data
+    assert "label" in data
+    assert data["score"] < 2
 
 
 def test_notifications_empty(client: TestClient):
     resp = client.get("/api/notifications", headers={"Authorization": "Bearer test"})
-    assert resp.status_code in (200, 401)  # either works or auth fails
+    assert resp.status_code in (200, 401)
 
 
 def test_graph_entities(client: TestClient):
     resp = client.get("/api/graph/entities", params={
         "urn": "urn:li:dataset:(snowflake,db.public.orders,PROD)"
     })
-    # Should work in mock mode
     assert resp.status_code == 200
 
 

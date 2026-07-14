@@ -1,93 +1,227 @@
-import {
-  Incident,
-  Approval,
-  AuditLog,
-  DashboardSummary,
-  RiskHeatPoint,
-  KnowledgeMemory,
-  TokenResponse,
-  User,
-  Organization,
-  Notification,
-  Rollback,
-  VersionEntry,
-  Webhook,
-  Integration,
+import type {
+  Incident, Approval, AuditLog, DashboardSummary, RiskHeatPoint,
+  KnowledgeMemory, TokenResponse, User, Organization, Notification,
+  Rollback, VersionEntry, Webhook, Integration, ApiError,
+  PasswordStrength, PaginatedResponse, SessionValidation,
 } from '../types';
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000') + '/api';
+const MAX_RETRIES = 2;
 
-function getHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = localStorage.getItem('prism_access_token');
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+class PrismApiError extends Error {
+  public code: string;
+  public requestId: string;
+  public details: Record<string, unknown>;
+  public statusCode: number;
+
+  constructor(message: string, code: string, requestId: string, statusCode: number, details: Record<string, unknown> = {}) {
+    super(message);
+    this.name = 'PrismApiError';
+    this.code = code;
+    this.requestId = requestId;
+    this.statusCode = statusCode;
+    this.details = details;
   }
-  return headers;
 }
 
-async function handleResponse<T>(res: Response): Promise<T> {
-  if (res.status === 401) {
-    localStorage.removeItem('prism_access_token');
-    localStorage.removeItem('prism_refresh_token');
-    localStorage.removeItem('prism_user');
-    window.location.href = '/login';
-    throw new Error('Session expired');
-  }
-  if (!res.ok) {
-    const error = await res.text();
-    throw new Error(error || `HTTP ${res.status}`);
-  }
-  return res.json();
+function getAccessToken(): string | null {
+  return localStorage.getItem('prism_access_token');
 }
 
-export const api = {
-  // Auth
-  async login(email: string, password: string): Promise<TokenResponse> {
-    const res = await fetch(`${API_BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    const data = await handleResponse<TokenResponse>(res);
-    localStorage.setItem('prism_access_token', data.access_token);
-    localStorage.setItem('prism_refresh_token', data.refresh_token);
-    localStorage.setItem('prism_user', JSON.stringify(data.user));
-    return data;
-  },
+function getRefreshToken(): string | null {
+  return localStorage.getItem('prism_refresh_token');
+}
 
-  async register(email: string, username: string, password: string, fullName?: string, orgName?: string): Promise<TokenResponse> {
-    const res = await fetch(`${API_BASE}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, username, password, full_name: fullName, organization_name: orgName }),
-    });
-    const data = await handleResponse<TokenResponse>(res);
-    localStorage.setItem('prism_access_token', data.access_token);
-    localStorage.setItem('prism_refresh_token', data.refresh_token);
-    localStorage.setItem('prism_user', JSON.stringify(data.user));
-    return data;
-  },
+function setTokens(access: string, refresh: string): void {
+  localStorage.setItem('prism_access_token', access);
+  localStorage.setItem('prism_refresh_token', refresh);
+}
 
-  async refreshToken(): Promise<TokenResponse | null> {
-    const refreshToken = localStorage.getItem('prism_refresh_token');
-    if (!refreshToken) return null;
+function clearTokens(): void {
+  localStorage.removeItem('prism_access_token');
+  localStorage.removeItem('prism_refresh_token');
+  localStorage.removeItem('prism_user');
+}
+
+async function tryRefreshToken(): Promise<boolean> {
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) return false;
+  try {
     const res = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: refreshToken }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      clearTokens();
+      return false;
+    }
     const data = await res.json();
-    localStorage.setItem('prism_access_token', data.access_token);
-    localStorage.setItem('prism_refresh_token', data.refresh_token);
+    setTokens(data.access_token, data.refresh_token);
+    localStorage.setItem('prism_user', JSON.stringify(data.user));
+    return true;
+  } catch {
+    clearTokens();
+    return false;
+  }
+}
+
+async function prismFetch<T>(
+  url: string,
+  options: RequestInit = {},
+  retries = MAX_RETRIES,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> || {}),
+  };
+
+  const token = getAccessToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const requestId = crypto.randomUUID?.()?.slice(0, 12) || Date.now().toString(36);
+
+  let attempt = 0;
+  while (attempt <= retries) {
+    try {
+      const res = await fetch(url, { ...options, headers });
+
+      if (res.status === 401 && token) {
+        const refreshed = await tryRefreshToken();
+        if (refreshed) {
+          headers['Authorization'] = `Bearer ${getAccessToken()}`;
+          const retryRes = await fetch(url, { ...options, headers });
+          if (retryRes.ok) return retryRes.json();
+          return handleError<T>(retryRes, requestId);
+        }
+        clearTokens();
+        if (typeof window !== 'undefined' && !window.location.pathname.includes('/login') && !window.location.pathname.includes('/reset-password') && !window.location.pathname.includes('/verify-email')) {
+          window.location.href = '/login';
+        }
+        throw new PrismApiError('Session expired. Please sign in again.', 'SESSION_EXPIRED', requestId, 401);
+      }
+
+      if (res.status === 503) {
+        throw new PrismApiError(
+          'PRISM services are temporarily unavailable. Please try again.',
+          'SERVICE_UNAVAILABLE', requestId, 503,
+        );
+      }
+
+      if (!res.ok) {
+        return handleError<T>(res, requestId);
+      }
+
+      return res.json();
+    } catch (err) {
+      if (err instanceof PrismApiError) throw err;
+      if (attempt < retries) {
+        const delay = Math.min(1000 * Math.pow(2, attempt), 4000);
+        await new Promise(r => setTimeout(r, delay));
+        attempt++;
+        continue;
+      }
+      throw new PrismApiError(
+        'Unable to connect to PRISM services. Check your network connection and try again.',
+        'NETWORK_ERROR', requestId, 0,
+      );
+    }
+  }
+  throw new PrismApiError('Request failed after retries.', 'MAX_RETRIES', requestId, 0);
+}
+
+async function handleError<T>(res: Response, requestId: string): Promise<T> {
+  let errorData: Partial<ApiError> = {};
+  try {
+    errorData = await res.json();
+  } catch {
+    // ignore parse errors
+  }
+  const message = (errorData as ApiError)?.message || getStatusMessage(res.status);
+  const code = (errorData as ApiError)?.code || `HTTP_${res.status}`;
+  const rid = (errorData as ApiError)?.request_id || requestId;
+  throw new PrismApiError(message, code, rid, res.status, (errorData as ApiError)?.details || {});
+}
+
+function getStatusMessage(status: number): string {
+  const messages: Record<number, string> = {
+    400: 'The request was invalid. Please check your input and try again.',
+    401: 'Authentication required. Please sign in.',
+    403: 'You do not have permission to perform this action.',
+    404: 'The requested resource was not found.',
+    409: 'This resource already exists.',
+    422: 'Please check your input and try again.',
+    429: 'Too many requests. Please wait a moment and try again.',
+    500: 'PRISM encountered an error. Our team has been notified.',
+    502: 'PRISM services are temporarily unavailable.',
+    503: 'PRISM services are temporarily unavailable. Please try again.',
+  };
+  return messages[status] || `An unexpected error occurred (HTTP ${status}).`;
+}
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+
+export const auth = {
+  async login(email: string, password: string, rememberMe = false): Promise<TokenResponse> {
+    const data = await prismFetch<TokenResponse>(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      body: JSON.stringify({ email: email.toLowerCase().trim(), password, remember_me: rememberMe }),
+    });
+    setTokens(data.access_token, data.refresh_token);
+    localStorage.setItem('prism_user', JSON.stringify(data.user));
+    if (rememberMe) {
+      localStorage.setItem('prism_remember', 'true');
+    }
     return data;
   },
 
-  logout(): void {
-    localStorage.removeItem('prism_access_token');
-    localStorage.removeItem('prism_refresh_token');
-    localStorage.removeItem('prism_user');
+  async register(email: string, username: string, password: string, fullName?: string, orgName?: string): Promise<TokenResponse> {
+    const data = await prismFetch<TokenResponse>(`${API_BASE}/auth/register`, {
+      method: 'POST',
+      body: JSON.stringify({
+        email: email.toLowerCase().trim(),
+        username: username.trim(),
+        password,
+        full_name: fullName?.trim() || null,
+        organization_name: orgName?.trim() || null,
+      }),
+    });
+    setTokens(data.access_token, data.refresh_token);
+    localStorage.setItem('prism_user', JSON.stringify(data.user));
+    return data;
+  },
+
+  async refreshToken(): Promise<TokenResponse | null> {
+    const refreshToken = getRefreshToken();
+    if (!refreshToken) return null;
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (!res.ok) {
+        clearTokens();
+        return null;
+      }
+      const data = await res.json();
+      setTokens(data.access_token, data.refresh_token);
+      localStorage.setItem('prism_user', JSON.stringify(data.user));
+      return data;
+    } catch {
+      return null;
+    }
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await prismFetch<void>(`${API_BASE}/auth/logout`, { method: 'POST' });
+    } catch {
+      // ignore
+    }
+    clearTokens();
   },
 
   getCurrentUser(): User | null {
@@ -95,197 +229,233 @@ export const api = {
     return raw ? JSON.parse(raw) : null;
   },
 
-  // Incidents
-  async listIncidents(): Promise<Incident[]> {
-    const res = await fetch(`${API_BASE}/incidents`, { headers: getHeaders() });
-    return handleResponse<Incident[]>(res);
-  },
-
-  async getIncident(id: string): Promise<Incident> {
-    const res = await fetch(`${API_BASE}/incidents/${id}`, { headers: getHeaders() });
-    return handleResponse<Incident>(res);
-  },
-
-  async triggerIncident(urn: string, alertSource = 'Manual UI Trigger'): Promise<Incident> {
-    const res = await fetch(`${API_BASE}/incidents/trigger`, {
+  async forgotPassword(email: string): Promise<{ status: string; message: string; request_id?: string }> {
+    return prismFetch(`${API_BASE}/auth/forgot-password`, {
       method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({ urn, alert_source: alertSource }),
+      body: JSON.stringify({ email: email.toLowerCase().trim() }),
     });
-    return handleResponse<Incident>(res);
+  },
+
+  async resetPassword(token: string, password: string): Promise<{ status: string; message: string }> {
+    return prismFetch(`${API_BASE}/auth/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    });
+  },
+
+  async verifyEmail(token: string): Promise<{ status: string; message: string }> {
+    return prismFetch(`${API_BASE}/auth/verify-email`, {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<{ status: string; message: string }> {
+    return prismFetch(`${API_BASE}/auth/change-password`, {
+      method: 'POST',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+  },
+
+  async checkPasswordStrength(password: string): Promise<PasswordStrength> {
+    return prismFetch(`${API_BASE}/auth/check-password-strength`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+  },
+
+  async validateSession(): Promise<SessionValidation> {
+    return prismFetch(`${API_BASE}/auth/session/validate`);
+  },
+
+  ssoUrl(provider: string): Promise<{ auth_url: string; state: string; provider: string }> {
+    return prismFetch(`${API_BASE}/auth/sso/${provider}`);
+  },
+};
+
+// ── API Client ────────────────────────────────────────────────────────────────
+
+async function apiGet<T>(url: string): Promise<T> {
+  return prismFetch<T>(url);
+}
+
+async function apiPost<T>(url: string, body?: unknown): Promise<T> {
+  return prismFetch<T>(url, {
+    method: 'POST',
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+async function apiPatch<T>(url: string, body: unknown): Promise<T> {
+  return prismFetch<T>(url, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+
+async function apiDelete(url: string): Promise<void> {
+  await prismFetch<void>(url, { method: 'DELETE' });
+}
+
+export const api = {
+  // Incidents
+  listIncidents(status?: string, severity?: string, limit = 50, offset = 0): Promise<PaginatedResponse<Incident>> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (status) params.set('status', status);
+    if (severity) params.set('severity', severity);
+    return apiGet(`${API_BASE}/incidents?${params}`);
+  },
+
+  getIncident(id: string): Promise<Incident> {
+    return apiGet(`${API_BASE}/incidents/${id}`);
+  },
+
+  triggerIncident(urn: string, alertSource = 'Manual UI Trigger'): Promise<Incident> {
+    return apiPost(`${API_BASE}/incidents/trigger`, { urn, alert_source: alertSource });
   },
 
   // Approvals
-  async listApprovals(): Promise<Approval[]> {
-    const res = await fetch(`${API_BASE}/approvals`, { headers: getHeaders() });
-    return handleResponse<Approval[]>(res);
+  listApprovals(status?: string, limit = 50, offset = 0): Promise<PaginatedResponse<Approval>> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (status) params.set('status', status);
+    return apiGet(`${API_BASE}/approvals?${params}`);
   },
 
-  async decideApproval(id: string, status: 'approved' | 'rejected', comments: string, decidedBy = 'admin_user'): Promise<Approval> {
-    const res = await fetch(`${API_BASE}/approvals/${id}/action`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({ status, comments, decided_by: decidedBy }),
-    });
-    return handleResponse<Approval>(res);
+  decideApproval(id: string, status: 'approved' | 'rejected', comments: string, decidedBy = 'admin_user'): Promise<Approval> {
+    return apiPost(`${API_BASE}/approvals/${id}/action`, { status, comments, decided_by: decidedBy });
   },
 
   // Memory
-  async searchMemory(query: string, limit = 5, threshold = 0.3): Promise<KnowledgeMemory[]> {
-    const res = await fetch(
-      `${API_BASE}/memory/search?query=${encodeURIComponent(query)}&limit=${limit}&threshold=${threshold}`,
-      { headers: getHeaders() },
-    );
-    return handleResponse<KnowledgeMemory[]>(res);
+  searchMemory(query: string, limit = 5, threshold = 0.3): Promise<KnowledgeMemory[]> {
+    return apiGet(`${API_BASE}/memory/search?query=${encodeURIComponent(query)}&limit=${limit}&threshold=${threshold}`);
   },
 
-  async createMemory(payload: { urn?: string; topic: string; content: string }): Promise<KnowledgeMemory> {
-    const res = await fetch(`${API_BASE}/memory/learn`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
-    });
-    return handleResponse<KnowledgeMemory>(res);
+  createMemory(payload: { urn?: string; topic: string; content: string }): Promise<KnowledgeMemory> {
+    return apiPost(`${API_BASE}/memory/learn`, payload);
   },
 
-  // Lineage Graph
-  async getLineage(urn: string): Promise<{ nodes: unknown[]; links: unknown[] }> {
-    const res = await fetch(`${API_BASE}/graph/lineage?urn=${encodeURIComponent(urn)}`, { headers: getHeaders() });
-    return handleResponse(res);
+  // Lineage
+  getLineage(urn: string): Promise<{ nodes: unknown[]; links: unknown[] }> {
+    return apiGet(`${API_BASE}/graph/lineage?urn=${encodeURIComponent(urn)}`);
+  },
+
+  getEntityDetails(urn: string): Promise<Record<string, unknown>> {
+    return apiGet(`${API_BASE}/graph/entities?urn=${encodeURIComponent(urn)}`);
   },
 
   // Dashboard
-  async getDashboardSummary(): Promise<DashboardSummary> {
-    const res = await fetch(`${API_BASE}/dashboard/summary`, { headers: getHeaders() });
-    return handleResponse<DashboardSummary>(res);
+  getDashboardSummary(): Promise<DashboardSummary> {
+    return apiGet(`${API_BASE}/dashboard/summary`);
   },
 
-  async getRiskHeatmap(): Promise<RiskHeatPoint[]> {
-    const res = await fetch(`${API_BASE}/dashboard/risk-heatmap`, { headers: getHeaders() });
-    return handleResponse<RiskHeatPoint[]>(res);
+  getRiskHeatmap(limit = 50): Promise<RiskHeatPoint[]> {
+    return apiGet(`${API_BASE}/dashboard/risk-heatmap?limit=${limit}`);
   },
 
-  async getAudits(): Promise<AuditLog[]> {
-    const res = await fetch(`${API_BASE}/dashboard/audits`, { headers: getHeaders() });
-    return handleResponse<AuditLog[]>(res);
+  getAudits(limit = 25, offset = 0): Promise<{ total: number; limit: number; offset: number; data: AuditLog[] }> {
+    return apiGet(`${API_BASE}/dashboard/audits?limit=${limit}&offset=${offset}`);
   },
 
   // Notifications
-  async listNotifications(unreadOnly = false): Promise<Notification[]> {
-    const url = `${API_BASE}/notifications?unread_only=${unreadOnly}`;
-    const res = await fetch(url, { headers: getHeaders() });
-    return handleResponse<Notification[]>(res);
+  listNotifications(unreadOnly = false, limit = 50, offset = 0): Promise<PaginatedResponse<Notification>> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset), unread_only: String(unreadOnly) });
+    return apiGet(`${API_BASE}/notifications?${params}`);
   },
 
-  async getUnreadCount(): Promise<number> {
-    const res = await fetch(`${API_BASE}/notifications/unread-count`, { headers: getHeaders() });
-    const data = await handleResponse<{ unread_count: number }>(res);
-    return data.unread_count;
+  getUnreadCount(): Promise<{ unread_count: number }> {
+    return apiGet(`${API_BASE}/notifications/unread-count`);
   },
 
-  async markNotificationRead(id: string): Promise<void> {
-    await fetch(`${API_BASE}/notifications/${id}/read`, { method: 'POST', headers: getHeaders() });
+  markNotificationRead(id: string): Promise<void> {
+    return apiPost(`${API_BASE}/notifications/${id}/read`);
   },
 
-  async markAllNotificationsRead(): Promise<void> {
-    await fetch(`${API_BASE}/notifications/read-all`, { method: 'POST', headers: getHeaders() });
+  markAllNotificationsRead(): Promise<void> {
+    return apiPost(`${API_BASE}/notifications/read-all`);
   },
 
   // Organizations
-  async listOrganizations(): Promise<Organization[]> {
-    const res = await fetch(`${API_BASE}/organizations`, { headers: getHeaders() });
-    return handleResponse<Organization[]>(res);
+  listOrganizations(limit = 50, offset = 0): Promise<PaginatedResponse<Organization>> {
+    return apiGet(`${API_BASE}/organizations?limit=${limit}&offset=${offset}`);
   },
 
-  async getOrganization(id: string): Promise<Organization> {
-    const res = await fetch(`${API_BASE}/organizations/${id}`, { headers: getHeaders() });
-    return handleResponse<Organization>(res);
+  getOrganization(id: string): Promise<Organization> {
+    return apiGet(`${API_BASE}/organizations/${id}`);
   },
 
-  async getOrganizationStats(id: string): Promise<Record<string, unknown>> {
-    const res = await fetch(`${API_BASE}/organizations/${id}/stats`, { headers: getHeaders() });
-    return handleResponse(res);
+  getOrganizationStats(id: string): Promise<Record<string, unknown>> {
+    return apiGet(`${API_BASE}/organizations/${id}/stats`);
   },
 
   // Rollbacks
-  async listRollbacks(status?: string): Promise<Rollback[]> {
-    let url = `${API_BASE}/rollbacks`;
-    if (status) url += `?status=${status}`;
-    const res = await fetch(url, { headers: getHeaders() });
-    return handleResponse<Rollback[]>(res);
+  listRollbacks(status?: string, limit = 50, offset = 0): Promise<PaginatedResponse<Rollback>> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (status) params.set('status', status);
+    return apiGet(`${API_BASE}/rollbacks?${params}`);
   },
 
-  async executeRollback(id: string): Promise<Rollback> {
-    const res = await fetch(`${API_BASE}/rollbacks/${id}/execute`, { method: 'POST', headers: getHeaders() });
-    return handleResponse<Rollback>(res);
+  executeRollback(id: string): Promise<Rollback> {
+    return apiPost(`${API_BASE}/rollbacks/${id}/execute`);
   },
 
-  async listVersions(entityType?: string, entityId?: string): Promise<VersionEntry[]> {
-    let url = `${API_BASE}/rollbacks/versions`;
-    const params = new URLSearchParams();
+  listVersions(entityType?: string, entityId?: string, limit = 50, offset = 0): Promise<PaginatedResponse<VersionEntry>> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (entityType) params.set('entity_type', entityType);
     if (entityId) params.set('entity_id', entityId);
-    const qs = params.toString();
-    if (qs) url += `?${qs}`;
-    const res = await fetch(url, { headers: getHeaders() });
-    return handleResponse<VersionEntry[]>(res);
+    return apiGet(`${API_BASE}/rollbacks/versions?${params}`);
   },
 
   // Webhooks
-  async listWebhooks(): Promise<Webhook[]> {
-    const res = await fetch(`${API_BASE}/webhooks`, { headers: getHeaders() });
-    return handleResponse<Webhook[]>(res);
+  listWebhooks(limit = 50, offset = 0): Promise<PaginatedResponse<Webhook>> {
+    return apiGet(`${API_BASE}/webhooks?limit=${limit}&offset=${offset}`);
   },
 
-  async createWebhook(payload: { name: string; url: string; events: string[] }): Promise<Webhook> {
-    const res = await fetch(`${API_BASE}/webhooks`, {
-      method: 'POST', headers: getHeaders(), body: JSON.stringify(payload),
-    });
-    return handleResponse<Webhook>(res);
+  createWebhook(payload: { name: string; url: string; events: string[] }): Promise<Webhook> {
+    return apiPost(`${API_BASE}/webhooks`, payload);
   },
 
-  async testWebhook(id: string): Promise<Record<string, unknown>> {
-    const res = await fetch(`${API_BASE}/webhooks/${id}/test`, { method: 'POST', headers: getHeaders() });
-    return handleResponse(res);
+  testWebhook(id: string): Promise<Record<string, unknown>> {
+    return apiPost(`${API_BASE}/webhooks/${id}/test`);
   },
 
-  async deleteWebhook(id: string): Promise<void> {
-    await fetch(`${API_BASE}/webhooks/${id}`, { method: 'DELETE', headers: getHeaders() });
+  deleteWebhook(id: string): Promise<void> {
+    return apiDelete(`${API_BASE}/webhooks/${id}`);
+  },
+
+  getWebhookEvents(): Promise<{ events: string[] }> {
+    return apiGet(`${API_BASE}/webhooks/events`);
   },
 
   // Integrations
-  async listIntegrations(): Promise<Integration[]> {
-    const res = await fetch(`${API_BASE}/integrations`, { headers: getHeaders() });
-    return handleResponse<Integration[]>(res);
+  listIntegrations(): Promise<Integration[]> {
+    return apiGet(`${API_BASE}/integrations`);
   },
 
-  async createIntegration(provider: string, config: Record<string, unknown>): Promise<Integration> {
-    const res = await fetch(`${API_BASE}/integrations`, {
-      method: 'POST', headers: getHeaders(), body: JSON.stringify({ provider, config }),
-    });
-    return handleResponse<Integration>(res);
+  createIntegration(provider: string, config: Record<string, unknown>): Promise<Integration> {
+    return apiPost(`${API_BASE}/integrations`, { provider, config });
   },
 
-  async verifyIntegration(id: string): Promise<Record<string, unknown>> {
-    const res = await fetch(`${API_BASE}/integrations/${id}/verify`, { method: 'POST', headers: getHeaders() });
-    return handleResponse(res);
+  verifyIntegration(id: string): Promise<Record<string, unknown>> {
+    return apiPost(`${API_BASE}/integrations/${id}/verify`);
   },
 
-  async deleteIntegration(id: string): Promise<void> {
-    await fetch(`${API_BASE}/integrations/${id}`, { method: 'DELETE', headers: getHeaders() });
+  deleteIntegration(id: string): Promise<void> {
+    return apiDelete(`${API_BASE}/integrations/${id}`);
   },
 
   // Users
-  async listUsers(): Promise<User[]> {
-    const res = await fetch(`${API_BASE}/users`, { headers: getHeaders() });
-    return handleResponse<User[]>(res);
+  listUsers(limit = 50, offset = 0): Promise<PaginatedResponse<User>> {
+    return apiGet(`${API_BASE}/users?limit=${limit}&offset=${offset}`);
   },
 
-  async updateUser(id: string, data: Partial<User>): Promise<User> {
-    const res = await fetch(`${API_BASE}/users/${id}`, {
-      method: 'PATCH', headers: getHeaders(), body: JSON.stringify(data),
-    });
-    return handleResponse<User>(res);
+  updateUser(id: string, data: Partial<User>): Promise<User> {
+    return apiPatch(`${API_BASE}/users/${id}`, data);
+  },
+
+  deleteUser(id: string): Promise<void> {
+    return apiDelete(`${API_BASE}/users/${id}`);
   },
 };
+
+export { PrismApiError, prismFetch };
 export default api;

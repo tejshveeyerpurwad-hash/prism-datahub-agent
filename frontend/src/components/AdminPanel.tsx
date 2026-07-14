@@ -23,8 +23,8 @@ export const AdminPanel: React.FC = () => {
         api.listWebhooks().catch(() => []),
         api.listIntegrations().catch(() => []),
       ]);
-      if (orgs.length > 0) setOrg(orgs[0]);
-      setWebhooks(wh);
+      if (Array.isArray(orgs)) { setOrg(orgs[0] || null); } else if (orgs.data && orgs.data.length > 0) { setOrg(orgs.data[0]); }
+      if (Array.isArray(wh)) { setWebhooks(wh); } else if (wh.data) { setWebhooks(wh.data); }
       setIntegrations(ints);
     } catch { /* ignore */ }
     setLoading(false);

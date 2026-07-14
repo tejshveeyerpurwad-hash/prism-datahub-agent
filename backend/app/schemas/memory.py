@@ -10,6 +10,26 @@ class MemoryCreate(BaseModel):
     content: str
     metadata_fields: Optional[Dict[str, Any]] = None
 
+    @field_validator("topic")
+    @classmethod
+    def validate_topic(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 2:
+            raise ValueError("Topic must be at least 2 characters")
+        if len(v) > 256:
+            raise ValueError("Topic too long (max 256 characters)")
+        return v
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 2:
+            raise ValueError("Content must be at least 2 characters")
+        if len(v) > 10000:
+            raise ValueError("Content too long (max 10000 characters)")
+        return v
+
 
 class MemoryResponse(BaseModel):
     id: str

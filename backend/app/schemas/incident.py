@@ -8,10 +8,35 @@ class IncidentTrigger(BaseModel):
     urn: str
     alert_source: Optional[str] = "Manual API Trigger"
 
+    @field_validator("urn")
+    @classmethod
+    def validate_urn(cls, v: str) -> str:
+        v = v.strip()
+        if not v.startswith("urn:li:"):
+            raise ValueError("URN must start with 'urn:li:'")
+        if len(v) > 512:
+            raise ValueError("URN too long (max 512 characters)")
+        return v
+
+    @field_validator("alert_source")
+    @classmethod
+    def validate_source(cls, v: Optional[str]) -> Optional[str]:
+        if v and len(v) > 128:
+            raise ValueError("Alert source too long (max 128 characters)")
+        return v
+
 
 class IncidentUpdate(BaseModel):
     status: str
     severity: Optional[str] = None
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, v: str) -> str:
+        valid = {"investigating", "resolved", "failed", "pending_approval", "executing", "success", "rejected", "skipped"}
+        if v.lower() not in valid:
+            raise ValueError(f"Invalid status. Must be one of: {', '.join(sorted(valid))}")
+        return v.lower()
 
 
 class IncidentResponse(BaseModel):

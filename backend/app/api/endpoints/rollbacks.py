@@ -1,112 +1,84 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Query
+import logging
+from typing import Optional
+from fastapi import APIRouter, Depends, Request, Query
 from sqlalchemy.orm import Session
-from typing import List, Optional
-from pydantic import BaseModel
 
 from app.database import get_db
 from app.models.webhook import Rollback, VersionHistory
-from app.models.incident import Incident
-from app.core.auth import AuditService
+from app.models.user import User
+from app.core.auth import AuthService, AuditService
+from app.core.errors import NotFoundError, ForbiddenError, get_request_id
 
+logger = logging.getLogger("prism.rollbacks")
 router = APIRouter()
 
 
-class RollbackResponse(BaseModel):
-    id: str
-    incident_id: str
-    action_type: str
-    target_urn: str
-    previous_state: dict
-    rollback_payload: Optional[dict] = None
-    status: str
-    reason: Optional[str] = None
-    triggered_by: Optional[str] = None
-    executed_at: Optional[str] = None
-    created_at: Optional[str] = None
+def _get_user(request: Request, db: Session) -> User:
+    token = request.headers.get("Authorization", "").replace("Bearer ", "")
+    token_data = AuthService.decode_token(token)
+    user = db.query(User).filter(User.id == token_data["sub"]).first()
+    if not user:
+        raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
+    return user
 
 
-@router.get("/", response_model=List[RollbackResponse])
+@router.get("/")
 def list_rollbacks(
+    request: Request,
     db: Session = Depends(get_db),
-    limit: int = Query(50),
-    offset: int = Query(0),
     status: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
 ):
-    query = db.query(Rollback).order_by(Rollback.created_at.desc())
+    _get_user(request, db)
+    query = db.query(Rollback)
     if status:
         query = query.filter(Rollback.status == status)
-    rollbacks = query.offset(offset).limit(limit).all()
-    return [r.to_dict() for r in rollbacks]
-
-
-@router.get("/{rollback_id}", response_model=RollbackResponse)
-def get_rollback(rollback_id: str, db: Session = Depends(get_db)):
-    r = db.query(Rollback).filter(Rollback.id == rollback_id).first()
-    if not r:
-        raise HTTPException(status_code=404, detail="Rollback not found")
-    return r.to_dict()
-
-
-@router.post("/{rollback_id}/execute", response_model=RollbackResponse)
-async def execute_rollback(rollback_id: str, db: Session = Depends(get_db)):
-    rollback = db.query(Rollback).filter(Rollback.id == rollback_id).first()
-    if not rollback:
-        raise HTTPException(status_code=404, detail="Rollback not found")
-    if rollback.status != "pending":
-        raise HTTPException(status_code=400, detail=f"Rollback is already {rollback.status}")
-
-    prev_state = rollback.previous_state or {}
-    action = prev_state.get("action", "")
-    details = prev_state.get("details", {})
-    exec_results = {}
-
-    try:
-        if action == "git_pr":
-            exec_results = {"rollback_action": "reverted_pr", "pr_url": details.get("pr_url", "N/A")}
-        elif action == "schema_migration":
-            exec_results = {"rollback_action": "reverted_sql", "sql": details.get("rollback_plan", "N/A")}
-        else:
-            exec_results = {"rollback_action": "generic_retry"}
-
-        rollback.status = "completed"
-        rollback.executed_at = __import__("datetime").datetime.now(__import__("zoneinfo").ZoneInfo("UTC"))
-        rollback.rollback_payload = exec_results
-
-        AuditService.log_event(
-            event_type="rollback.executed",
-            action="rollback_execute",
-            resource_id=rollback_id,
-            resource_type="rollback",
-            payload=exec_results,
-        )
-    except Exception as e:
-        rollback.status = "failed"
-        rollback.reason = str(e)
-
-    db.commit()
-    db.refresh(rollback)
-    return rollback.to_dict()
+    total = query.count()
+    rollbacks = query.order_by(Rollback.created_at.desc()).offset(offset).limit(limit).all()
+    return {"total": total, "limit": limit, "offset": offset, "data": [r.to_dict() for r in rollbacks]}
 
 
 @router.get("/versions")
 def list_versions(
+    request: Request,
     db: Session = Depends(get_db),
     entity_type: Optional[str] = Query(None),
     entity_id: Optional[str] = Query(None),
-    limit: int = Query(50),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
 ):
-    query = db.query(VersionHistory).order_by(VersionHistory.created_at.desc())
+    _get_user(request, db)
+    query = db.query(VersionHistory)
     if entity_type:
         query = query.filter(VersionHistory.entity_type == entity_type)
     if entity_id:
         query = query.filter(VersionHistory.entity_id == entity_id)
-    versions = query.limit(limit).all()
-    return [v.to_dict() for v in versions]
+    total = query.count()
+    versions = query.order_by(VersionHistory.created_at.desc()).offset(offset).limit(limit).all()
+    return {"total": total, "limit": limit, "offset": offset, "data": [v.to_dict() for v in versions]}
 
 
-@router.get("/versions/{version_id}")
-def get_version(version_id: str, db: Session = Depends(get_db)):
-    version = db.query(VersionHistory).filter(VersionHistory.id == version_id).first()
-    if not version:
-        raise HTTPException(status_code=404, detail="Version not found")
-    return version.to_dict()
+@router.post("/{id}/execute")
+def execute_rollback(id: str, request: Request, db: Session = Depends(get_db)):
+    user = _get_user(request, db)
+    rollback = db.query(Rollback).filter(Rollback.id == id).first()
+    if not rollback:
+        raise NotFoundError(message="Rollback record not found.", error_code="ROLLBACK_NOT_FOUND")
+    if rollback.status != "pending":
+        raise NotFoundError(message=f"Rollback is already {rollback.status}.", error_code="ROLLBACK_ALREADY_PROCESSED")
+
+    rollback.status = "executed"
+    rollback.triggered_by = user.email
+    db.commit()
+    db.refresh(rollback)
+
+    AuditService.log_event(
+        event_type="rollback.executed",
+        action="execute_rollback",
+        actor_id=str(user.id),
+        resource_id=str(id),
+        resource_type="rollback",
+    )
+
+    return rollback.to_dict()
