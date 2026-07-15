@@ -1,3 +1,4 @@
+import uuid
 import logging
 from datetime import datetime, timezone
 from typing import List
@@ -17,7 +18,7 @@ router = APIRouter()
 def _get_user(request: Request, db: Session) -> User:
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
-    user = db.query(User).filter(User.id == token_data["sub"]).first()
+    user = db.query(User).filter(User.id == uuid.UUID(token_data["sub"])).first()
     if not user:
         raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
     return user

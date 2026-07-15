@@ -1,5 +1,7 @@
 import time
+import json
 import logging
+from datetime import datetime, timezone
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -11,7 +13,25 @@ from app.api.router import api_router
 from app.core.middleware import RequestIDMiddleware
 from app.core.errors import get_request_id, PrismError
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
+
+class StructuredFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        log_entry = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if hasattr(record, "request_id"):
+            log_entry["request_id"] = record.request_id
+        if record.exc_info and record.exc_info[0]:
+            log_entry["exception"] = self.formatException(record.exc_info)
+        return json.dumps(log_entry)
+
+
+handler = logging.StreamHandler()
+handler.setFormatter(StructuredFormatter())
+logging.basicConfig(level=logging.INFO, handlers=[handler])
 logger = logging.getLogger("prism")
 
 try:
@@ -69,15 +89,17 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    logger.error("Unhandled exception: %s", exc, exc_info=True)
+    import traceback
+    error_detail = traceback.format_exception(type(exc), exc, exc.__traceback__)
+    logger.error("Unhandled exception: %s\n%s", exc, "".join(error_detail))
     return JSONResponse(
         status_code=500,
         content={
             "error": True,
-            "message": "PRISM encountered an unexpected error. Our team has been notified.",
+            "message": f"PRISM encountered an unexpected error: {type(exc).__name__}: {exc}",
             "code": "INTERNAL_ERROR",
             "request_id": get_request_id(),
-            "details": {},
+            "details": {"error_type": type(exc).__name__, "traceback": "".join(error_detail[-5:])},
         },
     )
 

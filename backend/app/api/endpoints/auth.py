@@ -1,3 +1,4 @@
+import uuid
 import logging
 from datetime import datetime, timezone
 from typing import Optional
@@ -234,7 +235,7 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
             error_code="INVALID_REFRESH_TOKEN",
         )
 
-    user = db.query(User).filter(User.id == token_data["sub"]).first()
+    user = db.query(User).filter(User.id == uuid.UUID(token_data["sub"])).first()
     if not user:
         raise AuthError(
             message="User account not found. Please sign in again.",
@@ -267,7 +268,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
         )
     token = auth_header.replace("Bearer ", "")
     payload = AuthService.decode_token(token)
-    user = db.query(User).filter(User.id == payload["sub"]).first()
+    user = db.query(User).filter(User.id == uuid.UUID(payload["sub"])).first()
     if not user:
         raise NotFoundError(message="User account not found.", error_code="USER_NOT_FOUND")
     return user.to_dict()
@@ -280,7 +281,7 @@ def logout(request: Request, db: Session = Depends(get_db)):
         token = auth_header.replace("Bearer ", "")
         try:
             payload = AuthService.decode_token(token)
-            user = db.query(User).filter(User.id == payload["sub"]).first()
+            user = db.query(User).filter(User.id == uuid.UUID(payload["sub"])).first()
             if user:
                 user.refresh_token_hash = None
                 db.commit()
@@ -304,7 +305,7 @@ def change_password(payload: ChangePasswordRequest, request: Request, db: Sessio
     token = auth_header.replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
 
-    user = db.query(User).filter(User.id == token_data["sub"]).first()
+    user = db.query(User).filter(User.id == uuid.UUID(token_data["sub"])).first()
     if not user:
         raise NotFoundError(message="User account not found.", error_code="USER_NOT_FOUND")
     if not AuthService.verify_password(payload.current_password, user.password_hash):
@@ -429,7 +430,7 @@ def resend_verification(request: Request, db: Session = Depends(get_db)):
     token = auth_header.replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
 
-    user = db.query(User).filter(User.id == token_data["sub"]).first()
+    user = db.query(User).filter(User.id == uuid.UUID(token_data["sub"])).first()
     if not user:
         raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
     if user.email_verified:
@@ -499,7 +500,7 @@ def validate_session(request: Request, db: Session = Depends(get_db)):
     token = auth_header.replace("Bearer ", "")
     try:
         payload = AuthService.decode_token(token)
-        user = db.query(User).filter(User.id == payload["sub"]).first()
+        user = db.query(User).filter(User.id == uuid.UUID(payload["sub"])).first()
         if not user or not user.is_active:
             return {"valid": False, "message": "Session expired or user inactive."}
         session_age = datetime.now(timezone.utc).timestamp() - payload.get("iat", 0)

@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api"
 
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://prism:prism_password@localhost:5432/prism_db")
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./prism_dev.db")
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
     # LLM Settings

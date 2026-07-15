@@ -1,3 +1,4 @@
+import uuid
 import logging
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Request, BackgroundTasks, Query
@@ -30,7 +31,7 @@ class WebhookUpdate(BaseModel):
 def _get_admin_user(request: Request, db: Session) -> User:
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
-    user = db.query(User).filter(User.id == token_data["sub"]).first()
+    user = db.query(User).filter(User.id == uuid.UUID(token_data["sub"])).first()
     if not user:
         raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
     if not user.is_superuser:

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
+import { CommandCenter } from './components/CommandCenter';
 import { IncidentTimeline } from './components/IncidentTimeline';
 import { GraphExplorer } from './components/GraphExplorer';
 import { ApprovalPanel } from './components/ApprovalPanel';
@@ -109,7 +110,7 @@ const ProtectedRoutes: React.FC = () => {
 };
 
 const AuthenticatedApp: React.FC = () => {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState('command-center');
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [audits, setAudits] = useState<AuditLog[]>(SAMPLE_AUDITS);
@@ -191,6 +192,9 @@ const AuthenticatedApp: React.FC = () => {
       healthScore={summary.global_health_score}
       backendOnline={backendOnline}
     >
+      {activeTab === 'command-center' && (
+        <CommandCenter />
+      )}
       {activeTab === 'dashboard' && (
         <DashboardView
           summary={summary}

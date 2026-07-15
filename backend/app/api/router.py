@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from app.api.endpoints import incidents, approvals, graph, memory, dashboard, mcp
 from app.api.endpoints import auth, organizations, users, notifications, webhooks, rollbacks, integrations
+from app.api.endpoints import scenario
 
 api_router = APIRouter()
 
@@ -18,3 +19,5 @@ api_router.include_router(notifications.router, prefix="/notifications", tags=["
 api_router.include_router(webhooks.router, prefix="/webhooks", tags=["webhooks"])
 api_router.include_router(rollbacks.router, prefix="/rollbacks", tags=["rollbacks"])
 api_router.include_router(integrations.router, prefix="/integrations", tags=["integrations"])
+
+api_router.include_router(scenario.router, prefix="/scenario", tags=["scenario"])

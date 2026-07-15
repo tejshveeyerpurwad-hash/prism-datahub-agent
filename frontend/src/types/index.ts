@@ -275,3 +275,79 @@ export interface SessionValidation {
 }
 
 export type PageType = 'login' | 'register' | 'forgot-password' | 'reset-password' | 'verify-email';
+
+export interface AgentAction {
+  id: string;
+  incident_id: string;
+  action_taken: string;
+  actor: string;
+  details: {
+    agent: string;
+    summary: string;
+    detail: string;
+    duration_ms: number;
+    severity: string;
+    step: number;
+    total_steps: number;
+  };
+  created_at: string;
+}
+
+export interface RemediationPlan {
+  id: string;
+  rank: number;
+  title: string;
+  description: string;
+  risk: string;
+  risk_score: number;
+  action_type: string;
+  estimated_downtime_minutes: number;
+  rollback_plan: string;
+  details: {
+    repo?: string;
+    file_path?: string;
+    diff?: string;
+    commit_message?: string;
+  };
+}
+
+export interface RiskFactor {
+  name: string;
+  score: number;
+  level: string;
+  description: string;
+}
+
+export interface RiskAssessment {
+  overall_risk_score: number;
+  overall_risk_level: string;
+  factors: RiskFactor[];
+  policy_violations: string[];
+  compliance_status: string;
+}
+
+export interface ScenarioData {
+  status: string;
+  incident?: Incident;
+  approvals?: Approval[];
+  agent_actions?: AgentAction[];
+  remediation_plans?: RemediationPlan[];
+  risk_assessment?: RiskAssessment;
+  scenario?: {
+    title: string;
+    summary: string;
+  };
+}
+
+export interface DownstreamAsset {
+  urn: string;
+  name: string;
+  type: string;
+  platform: string;
+  impact_score: number;
+  status: string;
+  relationship_type: string;
+  description: string;
+  owner: string;
+  team: string;
+}

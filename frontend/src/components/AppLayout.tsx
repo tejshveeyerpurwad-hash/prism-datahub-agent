@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  ShieldAlert, Activity, Network, KeyRound, BrainCircuit, Settings, LogOut, User,
+  ShieldAlert, Activity, Network, KeyRound, BrainCircuit, Settings, LogOut, User, AlertTriangle,
 } from 'lucide-react';
 import { NotificationCenter } from './NotificationCenter';
 import { useAuth } from '../services/AuthContext';
@@ -14,8 +14,9 @@ interface AppLayoutProps {
 }
 
 const menuItems = [
-  { id: 'dashboard', label: 'Executive Intelligence', icon: Activity },
-  { id: 'incidents', label: 'Incident Timeline', icon: ShieldAlert },
+  { id: 'command-center', label: 'Command Center', icon: Activity },
+  { id: 'dashboard', label: 'Executive Dashboard', icon: ShieldAlert },
+  { id: 'incidents', label: 'Incident Timeline', icon: AlertTriangle },
   { id: 'lineage', label: 'Graph Explorer', icon: Network },
   { id: 'approvals', label: 'Approval Gates', icon: KeyRound },
   { id: 'memory', label: 'Enterprise Memory', icon: BrainCircuit },

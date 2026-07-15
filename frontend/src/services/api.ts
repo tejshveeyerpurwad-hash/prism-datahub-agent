@@ -457,5 +457,21 @@ export const api = {
   },
 };
 
+// ── Scenario ─────────────────────────────────────────────────────────────────
+
+export const scenario = {
+  async seed(): Promise<Record<string, unknown>> {
+    return apiPost(`${API_BASE}/scenario/seed-scenario`);
+  },
+
+  async status(): Promise<Record<string, unknown>> {
+    return apiGet(`${API_BASE}/scenario/scenario-status`);
+  },
+
+  async approve(incidentId: string): Promise<Record<string, unknown>> {
+    return apiPost(`${API_BASE}/scenario/approve-scenario/${incidentId}`);
+  },
+};
+
 export { PrismApiError, prismFetch };
 export default api;

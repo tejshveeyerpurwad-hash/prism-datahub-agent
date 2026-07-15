@@ -96,7 +96,6 @@ def test_auth_endpoints(client: TestClient):
 
 
 def test_auth_register_and_login(client: TestClient):
-    # Register
     reg = client.post("/api/auth/register", json={
         "email": "test@prism.ai",
         "username": "testuser",
@@ -107,8 +106,8 @@ def test_auth_register_and_login(client: TestClient):
     assert "access_token" in data
     assert "user" in data
     assert data["user"]["email"] == "test@prism.ai"
-
-    # Login with same credentials
+    token = data["access_token"]
+    
     login = client.post("/api/auth/login", json={
         "email": "test@prism.ai",
         "password": "StrongP@ss1",
@@ -117,6 +116,18 @@ def test_auth_register_and_login(client: TestClient):
     data = login.json()
     assert "access_token" in data
     assert "request_id" in data
+    
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"})
+    assert me.status_code == 200
+    assert me.json()["email"] == "test@prism.ai"
+    
+    session = client.get("/api/auth/session/validate", headers={"Authorization": f"Bearer {data['access_token']}"})
+    assert session.status_code == 200
+    assert session.json()["valid"] == True
+    
+    refresh = client.post("/api/auth/refresh", json={"refresh_token": data["refresh_token"]})
+    assert refresh.status_code == 200
+    assert "access_token" in refresh.json()
 
 
 def test_password_strength(client: TestClient):

@@ -1,3 +1,4 @@
+import uuid
 import logging
 from typing import Optional
 
@@ -30,7 +31,7 @@ def list_users(
 ):
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
-    current_user = db.query(User).filter(User.id == token_data["sub"]).first()
+    current_user = db.query(User).filter(User.id == uuid.UUID(token_data["sub"])).first()
     if not current_user or not current_user.is_superuser:
         raise ForbiddenError(
             message="Only administrators can list users.",
@@ -43,7 +44,7 @@ def list_users(
 
 @router.get("/{user_id}")
 def get_user(user_id: str, request: Request, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == uuid.UUID(user_id)).first()
     if not user:
         raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
     return user.to_dict()
@@ -53,14 +54,14 @@ def get_user(user_id: str, request: Request, db: Session = Depends(get_db)):
 def update_user(user_id: str, payload: UserUpdate, request: Request, db: Session = Depends(get_db)):
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
-    current_user = db.query(User).filter(User.id == token_data["sub"]).first()
+    current_user = db.query(User).filter(User.id == uuid.UUID(token_data["sub"])).first()
     if not current_user or not current_user.is_superuser:
         raise ForbiddenError(
             message="Only administrators can update users.",
             error_code="FORBIDDEN",
         )
 
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == uuid.UUID(user_id)).first()
     if not user:
         raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
 
@@ -85,14 +86,14 @@ def update_user(user_id: str, payload: UserUpdate, request: Request, db: Session
 def delete_user(user_id: str, request: Request, db: Session = Depends(get_db)):
     token = request.headers.get("Authorization", "").replace("Bearer ", "")
     token_data = AuthService.decode_token(token)
-    current_user = db.query(User).filter(User.id == token_data["sub"]).first()
+    current_user = db.query(User).filter(User.id == uuid.UUID(token_data["sub"])).first()
     if not current_user or not current_user.is_superuser:
         raise ForbiddenError(
             message="Only administrators can delete users.",
             error_code="FORBIDDEN",
         )
 
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == uuid.UUID(user_id)).first()
     if not user:
         raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
     if user.is_superuser:

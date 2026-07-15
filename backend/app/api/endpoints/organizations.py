@@ -1,3 +1,4 @@
+import uuid
 import logging
 from typing import Optional
 
@@ -43,7 +44,7 @@ def _get_current_user(request: Request, db: Session) -> User:
     if not token:
         raise ForbiddenError(message="Authentication required.", error_code="AUTH_REQUIRED")
     token_data = AuthService.decode_token(token)
-    user = db.query(User).filter(User.id == token_data["sub"]).first()
+    user = db.query(User).filter(User.id == uuid.UUID(token_data["sub"])).first()
     if not user:
         raise NotFoundError(message="User not found.", error_code="USER_NOT_FOUND")
     return user

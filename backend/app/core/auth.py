@@ -144,7 +144,7 @@ class AuthService:
         payload = AuthService.decode_token(credentials.credentials)
         user_id = payload.get("sub")
         from app.models.user import User
-        user = db.query(User).filter(User.id == user_id).first()
+        user = db.query(User).filter(User.id == uuid.UUID(user_id)).first()
         if not user:
             raise AuthError(message="User account not found.", error_code="USER_NOT_FOUND")
         if not user.is_active:
