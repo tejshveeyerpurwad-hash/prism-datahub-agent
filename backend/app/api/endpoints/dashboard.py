@@ -38,17 +38,15 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
         if count > 0:
             mttr_minutes = round(total_time / count, 1)
 
-    # Data trust score: composite of resolution rate, freshness, anomaly coverage
-    resolution_rate = round((resolved / total * 100), 1) if total > 0 else 95.0
-    anomaly_coverage = 92.3  # simulated: % of datasets with anomaly detection enabled
-    data_freshness = 97.8  # simulated: % of datasets updated within SLA
-    data_trust_score = round((resolution_rate * 0.4 + anomaly_coverage * 0.3 + data_freshness * 0.3), 1)
+    # Data trust score based on actual resolution data
+    resolution_rate = round((resolved / max(total, 1) * 100), 1)
+    data_trust_score = round(resolution_rate * 0.7, 1)
 
-    # Cloud cost optimization: estimated savings from automated remediation
+    # Cost savings: estimated from resolved incidents at $450/incident average
     avg_cost_per_incident = 450.0
     total_savings = round(resolved * avg_cost_per_incident, 2)
 
-    # Compliance score
+    # Compliance score based on actual violations
     pii_violations = 0
     incidents_list = db.query(Incident).all()
     for inc in incidents_list:
@@ -58,11 +56,11 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
                 pii_violations += 1
     compliance_score = round(max(0, 100 - (pii_violations * 5) - (failed * 2)), 1)
 
-    # Downtime prediction
+    # Downtime prediction based on trailing 7-day trend
     incidents_7d = db.query(Incident).filter(
         Incident.created_at >= now - timedelta(days=7)
     ).count()
-    predicted_failures_7d = max(1, round(incidents_7d * 1.15))
+    predicted_failures_7d = max(0, incidents_7d)
 
     return {
         "global_health_score": round(resolution_rate, 1),

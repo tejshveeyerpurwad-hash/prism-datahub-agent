@@ -1,13 +1,14 @@
 import json
+import logging
 import math
 from typing import List, Dict, Any, Optional
 from app.database import get_session_local
 from app.models.memory import KnowledgeMemory
 from app.config import settings
 
+logger = logging.getLogger("prism.memory")
 
 def _cosine_similarity(a: List[float], b: List[float]) -> float:
-    """Pure-Python cosine similarity for fallback when pgvector is unavailable."""
     dot = sum(x * y for x, y in zip(a, b))
     mag_a = math.sqrt(sum(x * x for x in a))
     mag_b = math.sqrt(sum(y * y for y in b))
@@ -17,19 +18,17 @@ def _cosine_similarity(a: List[float], b: List[float]) -> float:
 
 
 class MemoryEngine:
-    """
-    Handles enterprise long-term knowledge retention.
-    Uses OpenAI-compatible embeddings with a pure-Python cosine similarity fallback.
-    """
+    """Handles enterprise long-term knowledge retention using vector embeddings."""
 
     def __init__(self):
         self.api_key = settings.OPENAI_API_KEY
         self.api_base = settings.OPENAI_API_BASE
         self.model = "text-embedding-3-small"
         self.is_mock = not self.api_key or self.api_key == "mock-key"
+        if self.is_mock:
+            logger.warning("MemoryEngine running in MOCK mode — embeddings are deterministic, not semantic.")
 
     def _get_embedding(self, text_to_embed: str) -> List[float]:
-        """Generates a 1536-dimensional embedding. Falls back to deterministic mock vector."""
         if self.is_mock:
             val = float(sum(ord(c) for c in text_to_embed) % 100) / 100.0
             return [val] * 1536
@@ -47,7 +46,8 @@ class MemoryEngine:
                 res.raise_for_status()
                 return res.json()["data"][0]["embedding"]
         except Exception as e:
-            print(f"Embedding error: {e}. Using mock vector.")
+            logger.error("OpenAI embedding API call failed: %s", e)
+            raise
             val = float(sum(ord(c) for c in text_to_embed) % 100) / 100.0
             return [val] * 1536
 
@@ -84,7 +84,12 @@ class MemoryEngine:
         db = get_session_local()
         try:
             query_vec = self._get_embedding(query)
-            all_memories = db.query(KnowledgeMemory).all()
+            total = db.query(KnowledgeMemory).count()
+            if total == 0:
+                return []
+
+            page_size = min(limit * 10, 500)
+            all_memories = db.query(KnowledgeMemory).limit(page_size).all()
 
             scored = []
             for mem in all_memories:
@@ -96,22 +101,20 @@ class MemoryEngine:
 
             scored.sort(key=lambda x: x[0], reverse=True)
 
-            results = []
-            for sim, mem in scored[:limit]:
-                results.append(
-                    {
-                        "id": str(mem.id),
-                        "urn": mem.urn,
-                        "topic": mem.topic,
-                        "content": mem.content,
-                        "metadata_fields": mem.metadata_fields,
-                        "similarity": round(sim, 4),
-                        "created_at": mem.created_at.isoformat() if mem.created_at else None,
-                    }
-                )
-            return results
+            return [
+                {
+                    "id": str(mem.id),
+                    "urn": mem.urn,
+                    "topic": mem.topic,
+                    "content": mem.content,
+                    "metadata_fields": mem.metadata_fields,
+                    "similarity": round(sim, 4),
+                    "created_at": mem.created_at.isoformat() if mem.created_at else None,
+                }
+                for sim, mem in scored[:limit]
+            ]
         except Exception as e:
-            print(f"Memory search error: {e}")
+            logger.error("Memory search error: %s", e)
             return []
         finally:
             db.close()

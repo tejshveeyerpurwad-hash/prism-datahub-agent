@@ -143,6 +143,8 @@ class AuthService:
             raise AuthError(message="Authentication required. Please provide a valid token.", error_code="AUTH_REQUIRED")
         payload = AuthService.decode_token(credentials.credentials)
         user_id = payload.get("sub")
+        if not user_id:
+            raise AuthError(message="Invalid token payload.", error_code="INVALID_TOKEN")
         from app.models.user import User
         user = db.query(User).filter(User.id == uuid.UUID(user_id)).first()
         if not user:

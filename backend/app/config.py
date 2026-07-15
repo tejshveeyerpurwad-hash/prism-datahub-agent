@@ -1,5 +1,11 @@
 import os
+import logging
 from pydantic_settings import BaseSettings
+
+logger = logging.getLogger("prism")
+
+DEV_JWT_SECRET = "prism-dev-secret-change-in-production"
+
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "PRISM"
@@ -22,12 +28,12 @@ class Settings(BaseSettings):
     GITHUB_TOKEN: str = os.getenv("GITHUB_TOKEN", "")
 
     # JWT Authentication
-    JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "prism-dev-secret-change-in-production")
+    JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", DEV_JWT_SECRET)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     REMEMBER_ME_EXPIRE_DAYS: int = 30
-    SESSION_TIMEOUT_MINUTES: int = 480  # 8 hours of inactivity
+    SESSION_TIMEOUT_MINUTES: int = 480
 
     # Email Verification
     EMAIL_VERIFICATION_REQUIRED: bool = False
@@ -37,7 +43,7 @@ class Settings(BaseSettings):
     # Password Reset
     RESET_TOKEN_EXPIRE_HOURS: int = 1
 
-    # SSO / OAuth (SSO-ready architecture)
+    # SSO / OAuth
     SSO_GOOGLE_CLIENT_ID: str = os.getenv("SSO_GOOGLE_CLIENT_ID", "")
     SSO_GOOGLE_CLIENT_SECRET: str = os.getenv("SSO_GOOGLE_CLIENT_SECRET", "")
     SSO_MICROSOFT_CLIENT_ID: str = os.getenv("SSO_MICROSOFT_CLIENT_ID", "")
@@ -63,4 +69,16 @@ class Settings(BaseSettings):
     class Config:
         case_sensitive = True
 
+    def check_secrets(self):
+        if self.JWT_SECRET_KEY == DEV_JWT_SECRET:
+            logger.warning("JWT_SECRET_KEY is using the development default. Set a strong secret in production.")
+        if self.DATABASE_URL.startswith("sqlite"):
+            logger.info("Using SQLite database (suitable for development only).")
+        if self.OPENAI_API_KEY == "mock-key":
+            logger.info("OPENAI_API_KEY is mock-key — LLM calls return deterministic mock responses.")
+        if not self.DATAHUB_GMS_TOKEN or self.DATAHUB_GMS_URL == "http://localhost:8080":
+            logger.info("DataHub client running in mock mode — no real DataHub connection.")
+
+
 settings = Settings()
+settings.check_secrets()

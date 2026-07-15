@@ -1,18 +1,19 @@
 import uuid
+from contextvars import ContextVar
 from typing import Any, Dict, Optional
 from fastapi import HTTPException, status
 from fastapi.responses import JSONResponse
 
-REQUEST_ID_CTX: Dict[str, str] = {}
+_request_id_ctx: ContextVar[str] = ContextVar("request_id", default="unknown")
 
 def generate_request_id() -> str:
     return uuid.uuid4().hex[:12]
 
 def set_request_id(request_id: str):
-    REQUEST_ID_CTX["request_id"] = request_id
+    _request_id_ctx.set(request_id)
 
 def get_request_id() -> str:
-    return REQUEST_ID_CTX.get("request_id", "unknown")
+    return _request_id_ctx.get()
 
 class PrismError(HTTPException):
     def __init__(

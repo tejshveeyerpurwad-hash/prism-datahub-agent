@@ -51,10 +51,9 @@ def list_mcp_tools():
     return {"tools": MCP_TOOLS}
 
 @router.post("/tools/call")
-async def call_mcp_tool(
-    name: str = Body(..., embed=True),
-    arguments: Dict[str, Any] = Body(..., embed=True)
-):
+async def call_mcp_tool(payload: dict = Body(...)):
+    name = payload.get("name", "")
+    arguments = payload.get("arguments", {})
     if name == "get_dataset_schema":
         urn = arguments.get("urn")
         if not urn:

@@ -41,8 +41,12 @@ async def get_entity_lineage(urn: str = Query(..., description="DataHub entity U
     nodes = []
     links = []
 
-    target_name = urn.split(",")[-2] if "," in urn else "target_dataset"
-    target_name = target_name.replace('"', "").replace("(", "").replace(")", "").strip()
+    target_name = "target_dataset"
+    if urn.startswith("urn:li:dataset:("):
+        parts = urn.strip("()").split(",")
+        target_name = parts[1].strip().strip('"') if len(parts) >= 2 else parts[0].strip().strip('"')
+    elif urn.startswith("urn:li:"):
+        target_name = urn.split(":")[-1].replace("(", "").replace(")", "")
 
     nodes.append({
         "id": urn,

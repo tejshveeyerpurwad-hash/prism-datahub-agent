@@ -1,12 +1,12 @@
+import logging
 import httpx
 from typing import Dict, Any, List, Optional
 from app.config import settings
 
+logger = logging.getLogger("prism.datahub")
+
 class DataHubClient:
-    """
-    Enterprise DataHub client wrapper for reading and writing entity metadata.
-    Supports a mock mode for offline testing and verification.
-    """
+    """Enterprise DataHub client wrapper for reading and writing entity metadata."""
     def __init__(self):
         self.gms_url = settings.DATAHUB_GMS_URL
         self.token = settings.DATAHUB_GMS_TOKEN
@@ -15,6 +15,8 @@ class DataHubClient:
             self.headers["Authorization"] = f"Bearer {self.token}"
         
         self.is_mock = not self.token or self.gms_url == "http://localhost:8080"
+        if self.is_mock:
+            logger.warning("DataHubClient running in MOCK mode. Set DATAHUB_GMS_TOKEN for real DataHub integration.")
 
     async def execute_graphql(self, query: str, variables: Dict[str, Any]) -> Dict[str, Any]:
         """Executes a GraphQL query against the DataHub GMS API."""
@@ -28,8 +30,8 @@ class DataHubClient:
                 response.raise_for_status()
                 return response.json()
             except Exception as e:
-                print(f"DataHub GMS connection error: {e}. Falling back to mock data.")
-                return self._get_mock_graphql_response(query, variables)
+                logger.error("DataHub GMS connection failed: %s", e)
+                raise RuntimeError(f"DataHub GMS unavailable at {self.gms_url}: {e}") from e
 
     async def get_dataset_details(self, urn: str) -> Dict[str, Any]:
         """Fetches the schema, properties, tags, and terms for a dataset URN."""

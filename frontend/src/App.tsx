@@ -22,15 +22,15 @@ import {
   Shield, BrainCircuit,
 } from 'lucide-react';
 
-const SAMPLE_SUMMARY: DashboardSummary = {
-  global_health_score: 95.0,
-  active_risk_index: 0.12,
-  monthly_saved_dollars: 12450,
-  governance_violations: 2,
-  data_trust_score: 94.5,
-  compliance_score: 97.2,
-  mttr_minutes: 14.3,
-  predicted_failures_7d: 3,
+const DEFAULT_SUMMARY: DashboardSummary = {
+  global_health_score: 0,
+  active_risk_index: 0,
+  monthly_saved_dollars: 0,
+  governance_violations: 0,
+  data_trust_score: 0,
+  compliance_score: 0,
+  mttr_minutes: 0,
+  predicted_failures_7d: 0,
   total_incidents: 0,
   resolved_incidents: 0,
   failed_incidents: 0,
@@ -38,20 +38,6 @@ const SAMPLE_SUMMARY: DashboardSummary = {
   pending_approval_count: 0,
   incident_funnel: { total: 0, resolved: 0, failed: 0, investigating: 0, pending_gatekeeper: 0 },
 };
-
-const SAMPLE_HEATMAP: RiskHeatPoint[] = [
-  { urn: 'urn:li:dataset:(snowflake,orders)', name: 'db.public.orders', x_failure_risk: 0.85, y_usage_intensity: 0.90, severity_weight: 'CRITICAL', status: 'monitoring', risk_score: 0.72 },
-  { urn: 'urn:li:dataset:(snowflake,customers)', name: 'db.public.customers', x_failure_risk: 0.42, y_usage_intensity: 0.65, severity_weight: 'MEDIUM', status: 'healthy', risk_score: 0.28 },
-  { urn: 'urn:li:dataset:(postgres,user_logs)', name: 'app.user_logs', x_failure_risk: 0.15, y_usage_intensity: 0.30, severity_weight: 'LOW', status: 'healthy', risk_score: 0.05 },
-  { urn: 'urn:li:dataset:(snowflake,revenue)', name: 'analytics.revenue_daily', x_failure_risk: 0.73, y_usage_intensity: 0.88, severity_weight: 'HIGH', status: 'monitoring', risk_score: 0.58 },
-  { urn: 'urn:li:dataset:(postgres,inventory)', name: 'db.public.inventory', x_failure_risk: 0.28, y_usage_intensity: 0.45, severity_weight: 'LOW', status: 'healthy', risk_score: 0.08 },
-];
-
-const SAMPLE_AUDITS: AuditLog[] = [
-  { id: 'a1', incident_id: 'i1', action_taken: 'git_pr', actor: 'agent:safe_execution', details: { status: 'SUCCESS' }, previous_hash: '0'.repeat(16), current_hash: 'a3f9c2e1b4d7f890', created_at: new Date(Date.now() - 1800000).toISOString() },
-  { id: 'a2', incident_id: 'i2', action_taken: 'schema_migration', actor: 'agent:safe_execution', details: { status: 'SUCCESS' }, previous_hash: 'a3f9c2e1b4d7f890', current_hash: 'c8e2a1f3d5b79210', created_at: new Date(Date.now() - 3600000).toISOString() },
-  { id: 'a3', incident_id: 'i3', action_taken: 'rollback', actor: 'agent:gatekeeper', details: { status: 'SUCCESS', reason: 'Schema conflict detected' }, previous_hash: 'c8e2a1f3d5b79210', current_hash: 'f4d6b8a0c3e29174', created_at: new Date(Date.now() - 7200000).toISOString() },
-];
 
 export const App: React.FC = () => {
   return (
@@ -113,9 +99,9 @@ const AuthenticatedApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState('command-center');
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
-  const [audits, setAudits] = useState<AuditLog[]>(SAMPLE_AUDITS);
-  const [summary, setSummary] = useState<DashboardSummary>(SAMPLE_SUMMARY);
-  const [heatmapData, setHeatmapData] = useState<RiskHeatPoint[]>(SAMPLE_HEATMAP);
+  const [audits, setAudits] = useState<AuditLog[]>([]);
+  const [summary, setSummary] = useState<DashboardSummary>(DEFAULT_SUMMARY);
+  const [heatmapData, setHeatmapData] = useState<RiskHeatPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [backendOnline, setBackendOnline] = useState(false);
   const [triggering, setTriggering] = useState(false);
@@ -124,19 +110,19 @@ const AuthenticatedApp: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const [incData, apprData] = await Promise.all([
+      const [incData, apprData, auditData, summaryData, heatData] = await Promise.all([
         api.listIncidents(),
         api.listApprovals(),
+        api.getAudits().catch(() => ({ data: [] as AuditLog[] })),
+        api.getDashboardSummary().catch(() => DEFAULT_SUMMARY),
+        api.getRiskHeatmap().catch(() => [] as RiskHeatPoint[]),
       ]);
       setIncidents(incData.data);
       setApprovals(apprData.data);
+      setAudits(auditData.data);
+      setSummary(summaryData);
+      setHeatmapData(heatData);
       setBackendOnline(true);
-
-      Promise.all([
-        api.getAudits().then(r => setAudits(r.data)).catch(() => {}),
-        api.getDashboardSummary().then(setSummary).catch(() => {}),
-        api.getRiskHeatmap().then(setHeatmapData).catch(() => {}),
-      ]);
 
       setLastRefresh(new Date());
     } catch {

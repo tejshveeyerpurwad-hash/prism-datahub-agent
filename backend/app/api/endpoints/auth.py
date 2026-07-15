@@ -1,6 +1,6 @@
 import uuid
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request
@@ -339,11 +339,9 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
         }
 
     reset_token = AuthService.generate_reset_token()
-    user.reset_token = reset_token
-    user.reset_token_expires = datetime.now(timezone.utc).replace(hour=23, minute=59, second=59)
+    user.reset_token = AuthService.hash_token(reset_token)
+    user.reset_token_expires = datetime.now(timezone.utc) + timedelta(hours=settings.RESET_TOKEN_EXPIRE_HOURS)
     db.commit()
-
-    reset_url = f"{settings.FRONTEND_URL}/reset-password?token={reset_token}"
 
     AuditService.log_event(
         event_type="auth.password_reset_requested",
@@ -353,7 +351,7 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
         resource_type="user",
     )
 
-    logger.info("Password reset link for %s: %s", user.email, reset_url)
+    logger.info("Password reset requested for %s", user.email)
 
     return {
         "status": "success",
@@ -364,7 +362,7 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
 
 @router.post("/reset-password")
 def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.reset_token == payload.token).first()
+    user = db.query(User).filter(User.reset_token == AuthService.hash_token(payload.token)).first()
     if not user:
         raise AuthError(
             message="Invalid or expired reset token. Please request a new password reset link.",
@@ -397,7 +395,7 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
 
 @router.post("/verify-email")
 def verify_email(payload: VerifyEmailRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.verification_token == payload.token).first()
+    user = db.query(User).filter(User.verification_token == AuthService.hash_token(payload.token)).first()
     if not user:
         raise AuthError(
             message="Invalid or expired verification token.",
@@ -437,11 +435,10 @@ def resend_verification(request: Request, db: Session = Depends(get_db)):
         return {"status": "success", "message": "Email already verified."}
 
     verification_token = AuthService.generate_verification_token()
-    user.verification_token = verification_token
+    user.verification_token = AuthService.hash_token(verification_token)
     db.commit()
 
-    verify_url = f"{settings.FRONTEND_URL}/verify-email?token={verification_token}"
-    logger.info("Email verification link for %s: %s", user.email, verify_url)
+    logger.info("Email verification requested for %s", user.email)
 
     return {
         "status": "success",
