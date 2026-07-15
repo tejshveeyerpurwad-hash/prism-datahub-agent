@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { motion } from 'framer-motion';
 import { useAuth } from '../services/AuthContext';
 import { auth } from '../services/api';
 
@@ -42,7 +43,8 @@ export const SessionTimeoutWarning: React.FC = () => {
   if (!showWarning) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 animate-in slide-in-from-bottom-4 fade-in duration-300">
+    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}
+      className="fixed bottom-6 right-6 z-50">
       <div className="bg-amber-950/90 border border-amber-800/60 backdrop-blur-xl rounded-xl p-4 shadow-2xl max-w-xs">
         <p className="text-[11px] text-amber-300 font-medium mb-1">Session expiring soon</p>
         <p className="text-[10px] text-amber-400/80 font-mono mb-3">
@@ -55,7 +57,7 @@ export const SessionTimeoutWarning: React.FC = () => {
           Extend Session
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 };
 

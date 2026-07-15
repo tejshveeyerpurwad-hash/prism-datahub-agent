@@ -4,8 +4,9 @@
 
 @layer base {
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    @apply bg-[#09090b] text-[#fafafa] antialiased;
+    font-family: 'Inter', system-ui, sans-serif;
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
   *:focus-visible {
@@ -16,35 +17,65 @@
   ::selection {
     @apply bg-primary/30 text-white;
   }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 100px #18181b inset !important;
+    -webkit-text-fill-color: #fafafa !important;
+    caret-color: #fafafa;
+  }
 }
 
 @layer components {
   .glass-panel {
     background: rgba(24, 24, 27, 0.7);
-    backdrop-filter: blur(12px);
+    backdrop-filter: blur(16px);
     border: 1px solid rgba(39, 39, 42, 0.6);
-    box-shadow: 0 4px 30px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
   }
 
   .glass-panel-strong {
-    background: rgba(24, 24, 27, 0.85);
-    backdrop-filter: blur(16px);
+    background: rgba(24, 24, 27, 0.88);
+    backdrop-filter: blur(20px);
     border: 1px solid rgba(39, 39, 42, 0.8);
     box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
   }
 
+  .glass-card {
+    background: rgba(24, 24, 27, 0.5);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(39, 39, 42, 0.5);
+    box-shadow: 0 2px 20px rgba(0, 0, 0, 0.2);
+    transition: all 0.2s ease;
+  }
+
+  .glass-card:hover {
+    background: rgba(24, 24, 27, 0.65);
+    border-color: rgba(99, 102, 241, 0.2);
+    box-shadow: 0 4px 30px rgba(99, 102, 241, 0.08);
+  }
+
   .card-inner {
-    @apply bg-zinc-900/60 border border-zinc-800/60 rounded-lg p-4;
-    @apply mb-3;
+    @apply bg-zinc-900/60 border border-zinc-800/60 rounded-lg p-4 mb-3;
   }
 
   .badge {
-    @apply px-2 py-0.5 rounded text-[9px] uppercase font-mono border;
-    @apply inline-flex items-center space-x-1;
+    @apply px-2 py-0.5 rounded text-[10px] font-medium font-mono border inline-flex items-center gap-1;
+  }
+
+  .badge-sm {
+    @apply px-1.5 py-0.5 rounded text-[9px] font-mono border inline-flex items-center;
   }
 
   .brand-gradient {
     background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+  }
+
+  .brand-gradient-text {
+    background: linear-gradient(135deg, #818cf8 0%, #6366f1 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
   }
 
   .glow-indigo {
@@ -59,47 +90,104 @@
     background: linear-gradient(135deg, #ffffff 0%, #a1a1aa 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
-  }
-
-  .text-gradient-primary {
-    background: linear-gradient(135deg, #818cf8 0%, #6366f1 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
+    background-clip: text;
   }
 
   .skeleton {
     @apply bg-zinc-800/60 rounded animate-pulse;
   }
+
+  .input-field {
+    @apply w-full bg-zinc-900/80 border border-zinc-700/50 rounded-lg px-4 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 
+           focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30
+           transition-all duration-200;
+  }
+
+  .input-field-error {
+    @apply border-red-500/50 focus:border-red-500/50 focus:ring-red-500/30;
+  }
+
+  .btn-primary {
+    @apply bg-primary hover:bg-primary-dark text-white text-sm font-medium px-4 py-2.5 rounded-lg
+           transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed
+           focus:outline-none focus:ring-2 focus:ring-primary/50 focus:ring-offset-2 focus:ring-offset-zinc-900;
+  }
+
+  .btn-ghost {
+    @apply text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 text-sm font-medium px-3 py-2 rounded-lg
+           transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-primary/30;
+  }
+
+  .btn-secondary {
+    @apply bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-medium px-4 py-2.5 rounded-lg
+           border border-zinc-700/50 transition-all duration-200
+           focus:outline-none focus:ring-2 focus:ring-primary/30;
+  }
+
+  .nav-link {
+    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-all duration-150;
+  }
+
+  .nav-link-active {
+    @apply bg-zinc-800/80 text-white border-l-2 border-primary;
+  }
+
+  .nav-link-inactive {
+    @apply text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200;
+  }
+
+  .kpi-card {
+    background: rgba(24, 24, 27, 0.5);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(39, 39, 42, 0.5);
+    box-shadow: 0 2px 20px rgba(0, 0, 0, 0.2);
+    transition: all 0.2s ease;
+    padding: 1rem;
+    border-radius: 0.75rem;
+    cursor: default;
+  }
+
+  .kpi-value {
+    @apply text-2xl font-bold font-mono tracking-tight;
+  }
+
+  .kpi-label {
+    @apply text-[10px] text-zinc-500 uppercase tracking-wider font-medium;
+  }
+
+  .agent-pill {
+    @apply px-2.5 py-1 rounded-md text-[10px] font-mono font-medium border transition-all duration-200;
+  }
+
+  .agent-pill-active {
+    @apply bg-indigo-950/60 text-indigo-400 border-indigo-800/50 shadow-sm shadow-indigo-900/20;
+  }
+
+  .agent-pill-pending {
+    @apply bg-zinc-800/60 text-zinc-500 border-zinc-700/50;
+  }
+
+  .agent-pill-success {
+    @apply bg-emerald-950/60 text-emerald-400 border-emerald-800/50;
+  }
+
+  .section-header {
+    @apply text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-4 flex items-center gap-2;
+  }
+
+  .divider {
+    @apply border-t border-zinc-800/60 my-4;
+  }
 }
 
-/* Custom scrollbars */
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: #09090b; }
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
 
-/* Animations */
-@keyframes slide-in-from-bottom {
-  from { transform: translateY(10px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
-
-.animate-in {
-  animation: slide-in-from-bottom 0.3s ease-out;
-}
-
-/* Focus visible ring for interactive elements */
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-  @apply outline-none ring-2 ring-primary/50 ring-offset-2 ring-offset-zinc-900;
-  border-radius: 8px;
-}
-
-/* High contrast mode support */
 @media (prefers-contrast: high) {
-  .glass-panel {
+  .glass-panel, .glass-card, .glass-panel-strong {
     @apply border-zinc-600 bg-zinc-900;
   }
-  body {
-    @apply text-white;
-  }
+  body { @apply text-white; }
 }

@@ -1,30 +1,37 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Users, Webhook, Link, Plus, Loader2, CheckCircle, XCircle
-} from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Users, Webhook, Link, Plus, Loader2, CheckCircle, XCircle } from 'lucide-react';
 import { Organization, Webhook as WebhookType, Integration } from '../types';
 import { api } from '../services/api';
 
+type Tab = 'org' | 'webhooks' | 'integrations';
+
+const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
+  { id: 'org', label: 'Organization', icon: <Users className="h-3.5 w-3.5" /> },
+  { id: 'webhooks', label: 'Webhooks', icon: <Webhook className="h-3.5 w-3.5" /> },
+  { id: 'integrations', label: 'Integrations', icon: <Link className="h-3.5 w-3.5" /> },
+];
+
 export const AdminPanel: React.FC = () => {
-  const [tab, setTab] = useState<'org' | 'webhooks' | 'integrations'>('org');
+  const [tab, setTab] = useState<Tab>('org');
   const [org, setOrg] = useState<Organization | null>(null);
   const [webhooks, setWebhooks] = useState<WebhookType[]>([]);
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [loading, setLoading] = useState(true);
-
   const [newWebhook, setNewWebhook] = useState({ name: '', url: '', events: '' });
   const [newIntegration, setNewIntegration] = useState({ provider: 'slack', config: '' });
+  const [creating, setCreating] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
     try {
       const [orgs, wh, ints] = await Promise.all([
-        api.listOrganizations().catch(() => []),
-        api.listWebhooks().catch(() => []),
-        api.listIntegrations().catch(() => []),
+        api.listOrganizations().catch(() => ({ data: [] as Organization[] })),
+        api.listWebhooks().catch(() => ({ data: [] as WebhookType[] })),
+        api.listIntegrations().catch(() => [] as Integration[]),
       ]);
-      if (Array.isArray(orgs)) { setOrg(orgs[0] || null); } else if (orgs.data && orgs.data.length > 0) { setOrg(orgs.data[0]); }
-      if (Array.isArray(wh)) { setWebhooks(wh); } else if (wh.data) { setWebhooks(wh.data); }
+      setOrg(orgs.data?.[0] || null);
+      setWebhooks(wh.data || []);
       setIntegrations(ints);
     } catch { /* ignore */ }
     setLoading(false);
@@ -32,208 +39,189 @@ export const AdminPanel: React.FC = () => {
 
   useEffect(() => { loadData(); }, []);
 
-  const handleCreateWebhook = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newWebhook.name || !newWebhook.url || !newWebhook.events) return;
-    await api.createWebhook({
-      name: newWebhook.name,
-      url: newWebhook.url,
-      events: newWebhook.events.split(',').map(s => s.trim()),
-    });
-    setNewWebhook({ name: '', url: '', events: '' });
-    loadData();
+  const createWebhook = async () => {
+    if (!newWebhook.name || !newWebhook.url) return;
+    setCreating(true);
+    try {
+      await api.createWebhook({ name: newWebhook.name, url: newWebhook.url, events: newWebhook.events.split(',').map(s => s.trim()) });
+      setNewWebhook({ name: '', url: '', events: '' });
+      await loadData();
+    } catch { /* ignore */ }
+    setCreating(false);
   };
 
-  const handleCreateIntegration = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newIntegration.config) return;
-    let config: Record<string, unknown>;
-    try { config = JSON.parse(newIntegration.config); } catch { config = { webhook_url: newIntegration.config }; }
-    await api.createIntegration(newIntegration.provider, config);
-    setNewIntegration({ provider: 'slack', config: '' });
-    loadData();
+  const createIntegration = async () => {
+    if (!newIntegration.provider || !newIntegration.config) return;
+    setCreating(true);
+    try {
+      await api.createIntegration(newIntegration.provider, JSON.parse(newIntegration.config));
+      setNewIntegration({ provider: 'slack', config: '' });
+      await loadData();
+    } catch { /* ignore */ }
+    setCreating(false);
   };
 
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        <Loader2 className="h-8 w-8 text-primary animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center space-x-1 bg-zinc-900 rounded-lg p-1 w-fit">
-        {[
-          { id: 'org' as const, label: 'Organization', icon: Users },
-          { id: 'webhooks' as const, label: 'Webhooks', icon: Webhook },
-          { id: 'integrations' as const, label: 'Integrations', icon: Link },
-        ].map(t => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`flex items-center space-x-2 px-4 py-2 text-xs font-medium rounded-md transition-all ${tab === t.id ? 'bg-zinc-800 text-white shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{t.label}</span>
-            </button>
-          );
-        })}
+    <div className="space-y-5">
+      <h2 className="text-lg font-semibold text-zinc-100 flex items-center gap-2.5">
+        <Users className="h-5 w-5 text-primary" />
+        Admin Settings
+      </h2>
+
+      <div className="glass-panel p-1.5 rounded-xl flex gap-1">
+        {tabs.map(t => (
+          <motion.button key={t.id} onClick={() => setTab(t.id)} whileTap={{ scale: 0.97 }}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-[10px] font-medium font-mono transition-all ${
+              tab === t.id ? 'bg-primary/20 text-primary border border-primary/30' : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/40'
+            }`}>
+            {t.icon} {t.label}
+          </motion.button>
+        ))}
       </div>
 
-      {tab === 'org' && (
-        <div className="glass-panel p-6 rounded-xl space-y-6">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Organization Settings</h3>
-          {org ? (
-            <div className="grid grid-cols-2 gap-4 text-xs">
-              {[
-                { label: 'Name', value: org.name },
-                { label: 'Slug', value: org.slug },
-                { label: 'Domain', value: org.domain || '—' },
-                { label: 'Description', value: org.description || '—' },
-                { label: 'Status', value: org.is_active ? 'Active' : 'Inactive' },
-                { label: 'Created', value: new Date(org.created_at).toLocaleDateString() },
-              ].map(f => (
-                <div key={f.label} className="bg-zinc-900/40 border border-zinc-800/60 rounded-lg p-3">
-                  <span className="text-[10px] text-zinc-500 uppercase tracking-wider font-mono">{f.label}</span>
-                  <p className="text-zinc-200 mt-1 font-medium">{f.value}</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-zinc-600">No organization configured. Sign up with an organization name to get started.</p>
-          )}
-        </div>
-      )}
-
-      {tab === 'webhooks' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="glass-panel p-6 rounded-xl space-y-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center space-x-2">
-              <Plus className="h-3.5 w-3.5" />
-              <span>New Webhook</span>
-            </h3>
-            <form onSubmit={handleCreateWebhook} className="space-y-3">
-              <div>
-                <label className="text-[10px] text-zinc-500 font-mono block mb-1">Name</label>
-                <input type="text" value={newWebhook.name} onChange={e => setNewWebhook(p => ({ ...p, name: e.target.value }))}
-                  placeholder="My Webhook" required
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-xs text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-primary" />
-              </div>
-              <div>
-                <label className="text-[10px] text-zinc-500 font-mono block mb-1">URL</label>
-                <input type="url" value={newWebhook.url} onChange={e => setNewWebhook(p => ({ ...p, url: e.target.value }))}
-                  placeholder="https://hooks.example.com/events" required
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-xs text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-primary" />
-              </div>
-              <div>
-                <label className="text-[10px] text-zinc-500 font-mono block mb-1">Events (comma separated)</label>
-                <input type="text" value={newWebhook.events} onChange={e => setNewWebhook(p => ({ ...p, events: e.target.value }))}
-                  placeholder="incident.created, incident.resolved" required
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-xs text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-primary" />
-              </div>
-              <button type="submit"
-                className="w-full bg-primary hover:bg-primary/80 text-white text-xs font-medium py-2 rounded-lg transition-all">
-                Create Webhook
-              </button>
-            </form>
-          </div>
-
-          <div className="glass-panel rounded-xl overflow-hidden">
-            <div className="p-4 border-b border-zinc-800/60">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Active Webhooks ({webhooks.length})</h3>
-            </div>
-            <div className="divide-y divide-zinc-800/40">
-              {webhooks.length === 0 ? (
-                <div className="p-8 text-center text-xs text-zinc-600">No webhooks configured</div>
-              ) : webhooks.map(w => (
-                <div key={w.id} className="p-4 space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-medium text-zinc-200">{w.name}</span>
-                    <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${w.is_active ? 'bg-emerald-950 text-emerald-400' : 'bg-zinc-900 text-zinc-500'}`}>
-                      {w.is_active ? 'Active' : 'Inactive'}
-                    </span>
+      <AnimatePresence mode="wait">
+        {tab === 'org' && (
+          <motion.div key="org" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+            {org ? (
+              <div className="glass-panel p-5 rounded-xl">
+                <h3 className="text-xs font-semibold text-zinc-200 mb-3">{org.name}</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-[9px] text-zinc-500 uppercase font-mono tracking-wider mb-0.5">Slug</p>
+                    <p className="text-[11px] text-zinc-300 font-mono">{org.slug}</p>
                   </div>
-                  <p className="text-[10px] text-zinc-500 font-mono truncate">{w.url}</p>
-                  <div className="flex space-x-1">
-                    {w.events.map(e => (
-                      <span key={e} className="text-[9px] bg-zinc-900 text-zinc-400 px-1.5 py-0.5 rounded font-mono">{e}</span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {tab === 'integrations' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="glass-panel p-6 rounded-xl space-y-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center space-x-2">
-              <Plus className="h-3.5 w-3.5" />
-              <span>New Integration</span>
-            </h3>
-            <form onSubmit={handleCreateIntegration} className="space-y-3">
-              <div>
-                <label className="text-[10px] text-zinc-500 font-mono block mb-1">Provider</label>
-                <select value={newIntegration.provider} onChange={e => setNewIntegration(p => ({ ...p, provider: e.target.value }))}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-xs text-zinc-300 focus:outline-none focus:border-primary">
-                  <option value="slack">Slack</option>
-                  <option value="teams">Microsoft Teams</option>
-                  <option value="email">Email</option>
-                  <option value="github">GitHub</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-[10px] text-zinc-500 font-mono block mb-1">Configuration (JSON or Webhook URL)</label>
-                <textarea value={newIntegration.config} onChange={e => setNewIntegration(p => ({ ...p, config: e.target.value }))}
-                  placeholder='{"webhook_url": "https://hooks.slack.com/..."}'
-                  rows={4}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-xs text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-primary resize-none" />
-              </div>
-              <button type="submit"
-                className="w-full bg-primary hover:bg-primary/80 text-white text-xs font-medium py-2 rounded-lg transition-all">
-                Add Integration
-              </button>
-            </form>
-          </div>
-
-          <div className="glass-panel rounded-xl overflow-hidden">
-            <div className="p-4 border-b border-zinc-800/60">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Connected Integrations ({integrations.length})</h3>
-            </div>
-            <div className="divide-y divide-zinc-800/40">
-              {integrations.length === 0 ? (
-                <div className="p-8 text-center text-xs text-zinc-600">No integrations configured</div>
-              ) : integrations.map(i => (
-                <div key={i.id} className="p-4 flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
-                    <div className={`h-8 w-8 rounded-lg flex items-center justify-center text-xs font-bold ${
-                      i.is_active ? 'bg-emerald-950 text-emerald-400' : 'bg-zinc-900 text-zinc-500'
-                    }`}>
-                      {i.provider.charAt(0).toUpperCase()}
-                    </div>
+                  {org.domain && (
                     <div>
-                      <p className="text-xs font-medium text-zinc-200 capitalize">{i.provider}</p>
-                      <p className="text-[10px] text-zinc-500 font-mono">
-                        {i.is_active ? 'Connected' : 'Disconnected'}
-                        {i.verified_at ? ` · Verified ${new Date(i.verified_at).toLocaleDateString()}` : ''}
-                      </p>
+                      <p className="text-[9px] text-zinc-500 uppercase font-mono tracking-wider mb-0.5">Domain</p>
+                      <p className="text-[11px] text-zinc-300 font-mono">{org.domain}</p>
                     </div>
+                  )}
+                  <div>
+                    <p className="text-[9px] text-zinc-500 uppercase font-mono tracking-wider mb-0.5">Active</p>
+                    <p className={`text-[11px] font-mono ${org.is_active ? 'text-emerald-400' : 'text-zinc-500'}`}>{org.is_active ? 'Yes' : 'No'}</p>
                   </div>
-                  <div className="flex items-center space-x-2">
-                    {i.is_active ? <CheckCircle className="h-4 w-4 text-emerald-500" /> : <XCircle className="h-4 w-4 text-zinc-600" />}
+                  <div>
+                    <p className="text-[9px] text-zinc-500 uppercase font-mono tracking-wider mb-0.5">Created</p>
+                    <p className="text-[11px] text-zinc-300 font-mono">{new Date(org.created_at).toLocaleDateString()}</p>
                   </div>
                 </div>
-              ))}
+                {org.description && <p className="text-[11px] text-zinc-500 mt-3">{org.description}</p>}
+              </div>
+            ) : (
+              <div className="glass-panel p-8 rounded-xl text-center">
+                <Users className="h-8 w-8 text-zinc-700 mx-auto mb-3" />
+                <p className="text-xs text-zinc-500">No organization configured yet.</p>
+              </div>
+            )}
+          </motion.div>
+        )}
+
+        {tab === 'webhooks' && (
+          <motion.div key="webhooks" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+            <div className="glass-panel p-4 rounded-xl">
+              <h4 className="text-[9px] text-primary uppercase tracking-wider font-mono mb-3 flex items-center gap-1.5">
+                <Plus className="h-3 w-3" /> New Webhook
+              </h4>
+              <div className="grid grid-cols-3 gap-3 mb-3">
+                <input type="text" value={newWebhook.name} onChange={e => setNewWebhook(p => ({ ...p, name: e.target.value }))}
+                  className="input-field text-xs" placeholder="Name" />
+                <input type="text" value={newWebhook.url} onChange={e => setNewWebhook(p => ({ ...p, url: e.target.value }))}
+                  className="input-field text-xs" placeholder="https://hooks.example.com/..." />
+                <input type="text" value={newWebhook.events} onChange={e => setNewWebhook(p => ({ ...p, events: e.target.value }))}
+                  className="input-field text-xs" placeholder="incident.created,incident.resolved" />
+              </div>
+              <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+                onClick={createWebhook} disabled={creating || !newWebhook.name || !newWebhook.url}
+                className="btn-primary text-[10px] flex items-center gap-1.5">
+                {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Webhook className="h-3.5 w-3.5" />}
+                Add Webhook
+              </motion.button>
             </div>
-          </div>
-        </div>
-      )}
+            <div className="glass-panel p-5 rounded-xl">
+              <h4 className="text-[9px] text-zinc-500 uppercase tracking-wider font-mono mb-3">Configured Webhooks</h4>
+              {webhooks.length === 0 ? (
+                <p className="text-[11px] text-zinc-600 font-mono text-center py-4">No webhooks configured.</p>
+              ) : (
+                <div className="space-y-2">
+                  {webhooks.map((w, i) => (
+                    <div key={w.id || i} className="flex items-center justify-between bg-zinc-900/30 border border-zinc-800/30 rounded-lg p-3">
+                      <div className="min-w-0 flex-1">
+                        <span className="text-xs text-zinc-300 font-medium">{w.name}</span>
+                        <p className="text-[9px] text-zinc-600 font-mono truncate">{w.url}</p>
+                        <p className="text-[9px] text-zinc-600 font-mono">{w.events?.join(', ')}</p>
+                      </div>
+                      <span className={`flex items-center gap-1 text-[9px] font-mono ${w.is_active ? 'text-emerald-400' : 'text-zinc-600'}`}>
+                        {w.is_active ? <CheckCircle className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
+                        {w.is_active ? 'Active' : 'Disabled'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+
+        {tab === 'integrations' && (
+          <motion.div key="integrations" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+            <div className="glass-panel p-4 rounded-xl">
+              <h4 className="text-[9px] text-primary uppercase tracking-wider font-mono mb-3 flex items-center gap-1.5">
+                <Plus className="h-3 w-3" /> New Integration
+              </h4>
+              <div className="grid grid-cols-2 gap-3 mb-3">
+                <select value={newIntegration.provider} onChange={e => setNewIntegration(p => ({ ...p, provider: e.target.value }))}
+                  className="input-field text-xs">
+                  <option value="slack">Slack</option>
+                  <option value="github">GitHub</option>
+                  <option value="pagerduty">PagerDuty</option>
+                  <option value="datadog">Datadog</option>
+                </select>
+                <input type="text" value={newIntegration.config} onChange={e => setNewIntegration(p => ({ ...p, config: e.target.value }))}
+                  className="input-field text-xs font-mono" placeholder='{"token": "..."}' />
+              </div>
+              <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+                onClick={createIntegration} disabled={creating || !newIntegration.config}
+                className="btn-primary text-[10px] flex items-center gap-1.5">
+                {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link className="h-3.5 w-3.5" />}
+                Add Integration
+              </motion.button>
+            </div>
+            <div className="glass-panel p-5 rounded-xl">
+              <h4 className="text-[9px] text-zinc-500 uppercase tracking-wider font-mono mb-3">Active Integrations</h4>
+              {integrations.length === 0 ? (
+                <p className="text-[11px] text-zinc-600 font-mono text-center py-4">No integrations configured.</p>
+              ) : (
+                <div className="space-y-2">
+                  {integrations.map((int, i) => (
+                    <div key={int.id || i} className="flex items-center justify-between bg-zinc-900/30 border border-zinc-800/30 rounded-lg p-3">
+                      <div className="flex items-center gap-3">
+                        <div className="h-7 w-7 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-[9px] font-mono text-zinc-400 uppercase">
+                          {int.provider?.slice(0, 2)}
+                        </div>
+                        <div>
+                          <span className="text-xs text-zinc-300 font-medium capitalize">{int.provider}</span>
+                        </div>
+                      </div>
+                      <span className={`flex items-center gap-1 text-[9px] font-mono ${int.is_active ? 'text-emerald-400' : 'text-zinc-600'}`}>
+                        {int.is_active ? <CheckCircle className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
+                        {int.is_active ? 'Connected' : 'Disconnected'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

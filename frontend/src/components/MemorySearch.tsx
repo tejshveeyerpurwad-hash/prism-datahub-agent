@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { KnowledgeMemory } from '../types';
 import { api } from '../services/api';
-import { Search, BrainCircuit, Plus, Loader2, Sparkles } from 'lucide-react';
+import { Search, BrainCircuit, Plus, Loader2, Sparkles, Clock } from 'lucide-react';
 
 export const MemorySearch: React.FC = () => {
   const [query, setQuery] = useState('');
   const [memories, setMemories] = useState<KnowledgeMemory[]>([]);
   const [loading, setLoading] = useState(false);
-
-  // Custom addition states
   const [showAdd, setShowAdd] = useState(false);
   const [topic, setTopic] = useState('');
   const [content, setContent] = useState('');
@@ -22,167 +21,122 @@ export const MemorySearch: React.FC = () => {
     try {
       const data = await api.searchMemory(query);
       setMemories(data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
+    } catch { /* ignore */ }
+    finally { setLoading(false); }
   };
 
-  const handleCreateMemory = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAdd = async () => {
     if (!topic || !content) return;
     setAdding(true);
     try {
       await api.createMemory({ topic, content, urn: urn || undefined });
-      setTopic('');
-      setContent('');
-      setUrn('');
-      setShowAdd(false);
-      // Re-query if search was active
-      if (query) {
-        const data = await api.searchMemory(query);
-        setMemories(data);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setAdding(false);
-    }
+      setTopic(''); setContent(''); setUrn(''); setShowAdd(false);
+      if (query) handleSearch({ preventDefault: () => {} } as React.FormEvent);
+    } catch { /* ignore */ }
+    finally { setAdding(false); }
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-      {/* Search Input and Creation Columns */}
-      <div className="lg:col-span-1 space-y-6">
-        {/* Search controls */}
-        <div className="glass-panel p-5 rounded-lg space-y-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Search Semantic Memory</h3>
-          <form onSubmit={handleSearch} className="flex space-x-2">
-            <input
-              type="text"
-              placeholder="e.g. snowflake amount column type drift"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="flex-1 bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-xs text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-primary"
-            />
-            <button
-              type="submit"
-              className="bg-primary hover:bg-primary/80 text-white p-2 rounded transition-all duration-150"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-          </form>
-          <div className="text-[10px] text-zinc-500 font-mono flex items-center space-x-1.5 bg-zinc-900/40 p-2 border border-zinc-800/80 rounded">
-            <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-            <span>PRISM weights decision logic dynamically based on indexed resolutions.</span>
-          </div>
-        </div>
-
-        {/* Create Memory Form trigger */}
-        <div className="glass-panel p-5 rounded-lg space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Index Custom Learnings</h3>
-            <button
-              onClick={() => setShowAdd(!showAdd)}
-              className="text-primary hover:text-primary/80 transition-all"
-            >
-              <Plus className={`h-4 w-4 transform transition-transform duration-200 ${showAdd ? 'rotate-45' : ''}`} />
-            </button>
-          </div>
-
-          {showAdd && (
-            <form onSubmit={handleCreateMemory} className="space-y-3 pt-2">
-              <div>
-                <label className="text-[10px] text-zinc-500 uppercase font-mono block mb-1">Knowledge Topic</label>
-                <input
-                  type="text"
-                  placeholder="Snowflake Casting Fix"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-primary"
-                  required
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-zinc-500 uppercase font-mono block mb-1">Target Asset URN (Optional)</label>
-                <input
-                  type="text"
-                  placeholder="urn:li:dataset:..."
-                  value={urn}
-                  onChange={(e) => setUrn(e.target.value)}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-300 placeholder-zinc-600 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-zinc-500 uppercase font-mono block mb-1">Diagnostic Learnings</label>
-                <textarea
-                  placeholder="Describe resolution strategy. Future reasoning loops will evaluate this script."
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  rows={4}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded p-2.5 text-xs text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-primary resize-none"
-                  required
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={adding}
-                className="w-full bg-primary hover:bg-primary/80 text-white font-medium text-xs py-2 rounded transition-all flex items-center justify-center space-x-1.5"
-              >
-                {adding && <Loader2 className="h-3 w-3 animate-spin" />}
-                <span>Record Learnings</span>
-              </button>
-            </form>
-          )}
-        </div>
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold text-zinc-100 flex items-center gap-2.5">
+          <BrainCircuit className="h-5 w-5 text-primary" />
+          Knowledge Memory
+        </h2>
+        <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+          onClick={() => setShowAdd(!showAdd)}
+          className="btn-primary text-[10px] flex items-center gap-1.5">
+          {showAdd ? <Plus className="h-3.5 w-3.5 rotate-45" /> : <Plus className="h-3.5 w-3.5" />}
+          {showAdd ? 'Cancel' : 'Add Memory'}
+        </motion.button>
       </div>
 
-      {/* Search results Column */}
-      <div className="lg:col-span-2">
-        <div className="glass-panel p-6 rounded-lg space-y-4">
-          <div className="flex items-center space-x-2 border-b border-zinc-800 pb-3">
-            <BrainCircuit className="h-5 w-5 text-indigo-400" />
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">Similarity Match Outputs</h3>
-          </div>
+      <AnimatePresence>
+        {showAdd && (
+          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
+            className="glass-panel rounded-xl overflow-hidden">
+            <div className="p-5 space-y-3">
+              <h3 className="text-[9px] text-primary uppercase tracking-wider font-mono flex items-center gap-1.5">
+                <Sparkles className="h-3 w-3" />
+                New Knowledge Memory
+              </h3>
+              <div>
+                <label className="text-[9px] text-zinc-500 uppercase font-mono tracking-wider block mb-1">Topic</label>
+                <input type="text" value={topic} onChange={e => setTopic(e.target.value)} className="input-field text-xs" placeholder="e.g. Incident Resolution Patterns" />
+              </div>
+              <div>
+                <label className="text-[9px] text-zinc-500 uppercase font-mono tracking-wider block mb-1">Content</label>
+                <textarea value={content} onChange={e => setContent(e.target.value)} rows={3} className="input-field text-xs w-full resize-none" placeholder="Describe what was learned..." />
+              </div>
+              <div>
+                <label className="text-[9px] text-zinc-500 uppercase font-mono tracking-wider block mb-1">Associated URN (optional)</label>
+                <input type="text" value={urn} onChange={e => setUrn(e.target.value)} className="input-field text-xs" placeholder="urn:li:dataset:..." />
+              </div>
+              <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+                onClick={handleAdd} disabled={adding || !topic || !content}
+                className="btn-primary text-[10px] flex items-center gap-1.5">
+                {adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                Store Memory
+              </motion.button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-          <div className="space-y-4">
-            {loading ? (
-              <div className="p-16 text-center flex flex-col justify-center items-center space-y-2 text-zinc-500">
-                <Loader2 className="h-6 w-6 animate-spin text-primary" />
-                <span className="text-xs">Computing pgvector cosine similarity...</span>
-              </div>
-            ) : memories.length === 0 ? (
-              <div className="p-16 text-center text-xs text-zinc-600">
-                Type search metrics (e.g. schema drift) to extract enterprise resolution intelligence from vectorized DB logs.
-              </div>
-            ) : (
-              memories.map((mem) => (
-                <div key={mem.id} className="bg-zinc-900/60 border border-zinc-800 rounded p-4 space-y-2">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <h4 className="font-semibold text-xs text-zinc-200">{mem.topic}</h4>
-                      {mem.urn && <span className="text-[9px] text-zinc-500 font-mono break-all block mt-0.5">{mem.urn}</span>}
+      <form onSubmit={handleSearch}>
+        <div className="glass-panel p-2.5 rounded-xl flex gap-2 items-center">
+          <Search className="h-4 w-4 text-zinc-600 ml-2 shrink-0" />
+          <input type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search knowledge memory by topic, content, or URN..."
+            className="flex-1 bg-transparent border-none outline-none text-xs text-zinc-200 placeholder-zinc-600 font-mono" />
+          <motion.button type="submit" disabled={loading || !query} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+            className="btn-primary text-[10px] flex items-center gap-1.5 shrink-0">
+            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+            Search
+          </motion.button>
+        </div>
+      </form>
+
+      <AnimatePresence mode="wait">
+        {loading ? (
+          <motion.div key="loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="glass-panel rounded-xl p-12 flex flex-col items-center justify-center">
+            <Loader2 className="h-8 w-8 text-primary animate-spin mb-3" />
+            <p className="text-xs text-zinc-500">Searching knowledge graph...</p>
+          </motion.div>
+        ) : memories.length === 0 ? (
+          <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="glass-panel rounded-xl p-12 text-center">
+            <BrainCircuit className="h-8 w-8 text-zinc-700 mx-auto mb-3" />
+            <p className="text-xs text-zinc-500 mb-1">{query ? 'No memories found for your query.' : 'Search the knowledge memory to find past learnings.'}</p>
+            <p className="text-[10px] text-zinc-600 font-mono">{query ? 'Try different keywords or browse broader topics.' : 'Use the search bar above to get started.'}</p>
+          </motion.div>
+        ) : (
+          <motion.div key="results" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="space-y-2">
+            {memories.map((m, i) => (
+              <motion.div key={m.id || i} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}
+                className="glass-panel p-4 rounded-xl">
+                <div className="flex items-start justify-between mb-1.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="h-6 w-6 rounded bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
+                      <BrainCircuit className="h-3 w-3 text-primary" />
                     </div>
-                    {mem.similarity !== undefined && (
-                      <span className="bg-indigo-950 text-indigo-400 border border-indigo-900 px-2 py-0.5 rounded text-[9px] font-mono">
-                        Match: {Math.round(mem.similarity * 100)}%
-                      </span>
-                    )}
+                    <span className="text-xs font-semibold text-zinc-200">{m.topic}</span>
                   </div>
-                  <p className="text-zinc-400 text-[11px] leading-relaxed whitespace-pre-line font-mono bg-zinc-950/60 p-3 border border-zinc-900 rounded">
-                    {mem.content}
-                  </p>
-                  <div className="text-[9px] text-zinc-600 font-mono pt-1 text-right">
-                    Indexed: {new Date(mem.created_at).toLocaleString()}
-                  </div>
+                  <span className="text-[9px] text-zinc-600 font-mono shrink-0">#{m.id}</span>
                 </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
+                <p className="text-[11px] text-zinc-400 leading-relaxed mb-2">{m.content}</p>
+                <div className="flex items-center gap-3 text-[9px] font-mono text-zinc-600">
+                  <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{new Date(m.created_at).toLocaleDateString()}</span>
+                  {m.urn && <span className="truncate max-w-[200px]">{m.urn}</span>}
+                </div>
+              </motion.div>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
+
 export default MemorySearch;

@@ -1,179 +1,163 @@
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../services/api';
-import { Network, ShieldAlert, Loader2 } from 'lucide-react';
+import { Network, Loader2, Database, ArrowRight, BarChart3, BrainCircuit } from 'lucide-react';
+
+const platformColors: Record<string, string> = {
+  snowflake: 'bg-blue-950/60 text-blue-400 border-blue-800/40',
+  postgres: 'bg-indigo-950/60 text-indigo-400 border-indigo-800/40',
+  dbt: 'bg-amber-950/60 text-amber-400 border-amber-800/40',
+  tableau: 'bg-emerald-950/60 text-emerald-400 border-emerald-800/40',
+  looker: 'bg-violet-950/60 text-violet-400 border-violet-800/40',
+  mlflow: 'bg-red-950/60 text-red-400 border-red-800/40',
+};
 
 export const GraphExplorer: React.FC = () => {
   const [urn, setUrn] = useState('urn:li:dataset:(urn:li:dataPlatform:snowflake,db.public.orders,PROD)');
   const [graphData, setGraphData] = useState<{ nodes: any[]; links: any[] } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const fetchGraph = async () => {
     if (!urn) return;
-    setLoading(true);
+    setLoading(true); setError('');
     try {
       const data = await api.getLineage(urn);
       setGraphData(data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
+    } catch { setError('Failed to load lineage data.'); }
+    finally { setLoading(false); }
   };
 
-  useEffect(() => {
+  useEffect(() => { fetchGraph(); }, []);
+
+  const selectNode = (nodeUrn: string) => {
+    setUrn(nodeUrn);
     fetchGraph();
-  }, []);
-
-  const getPlatformIcon = (platform: string) => {
-    // Return emoji/abbreviation for platforms
-    switch (platform.toLowerCase()) {
-      case 'snowflake':
-        return '❄️';
-      case 'postgres':
-        return '🐘';
-      case 'dbt':
-        return '⚙️';
-      case 'tableau':
-        return '📊';
-      default:
-        return '💾';
-    }
-  };
-
-  const getSeverityBorder = (score: number) => {
-    if (score >= 0.8) return 'border-red-500/80 shadow-[0_0_10px_rgba(239,68,68,0.2)]';
-    if (score >= 0.5) return 'border-amber-500/80';
-    return 'border-zinc-800';
   };
 
   return (
-    <div className="space-y-6">
-      {/* Lineage input controls */}
-      <div className="glass-panel p-5 rounded-lg flex flex-col md:flex-row md:items-center space-y-4 md:space-y-0 md:space-x-4">
-        <div className="flex-1">
-          <label className="text-[10px] text-zinc-500 uppercase font-mono block mb-1">Target Lineage Center URN</label>
-          <input
-            type="text"
-            placeholder="urn:li:dataset:..."
-            value={urn}
-            onChange={(e) => setUrn(e.target.value)}
-            className="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-xs text-zinc-300 font-mono focus:outline-none focus:border-primary"
-          />
-        </div>
-        <button
-          onClick={fetchGraph}
-          disabled={loading}
-          className="bg-primary hover:bg-primary/80 disabled:bg-primary/50 text-white font-medium text-xs px-5 py-2.5 rounded transition-all duration-150 flex items-center justify-center space-x-1.5 md:self-end h-[38px]"
-        >
-          {loading ? <Loader2 className="h-4.5 w-4.5 animate-spin" /> : <Network className="h-4.5 w-4.5" />}
-          <span>Trace Lineage</span>
-        </button>
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold text-zinc-100 flex items-center gap-2.5">
+          <Network className="h-5 w-5 text-primary" />
+          DataHub Lineage Explorer
+        </h2>
       </div>
 
-      {/* Graphical lineage map (SVG Flowchart Layout) */}
-      <div className="glass-panel p-6 rounded-lg min-h-[400px] flex flex-col justify-between">
-        <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Enterprise Lineage Visualizer</h3>
-          <span className="text-[10px] text-zinc-500 font-mono">Annotated lineage with automated cascading threat weights.</span>
+      <div className="glass-panel p-5 rounded-xl">
+        <div className="flex gap-3 items-end">
+          <div className="flex-1">
+            <label htmlFor="graph-urn" className="text-[9px] text-zinc-500 uppercase tracking-wider font-mono block mb-1.5">Dataset URN</label>
+            <input id="graph-urn" type="text" value={urn} onChange={e => setUrn(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && fetchGraph()}
+              className="input-field text-xs font-mono" placeholder="urn:li:dataset:..." />
+          </div>
+          <motion.button onClick={fetchGraph} disabled={loading || !urn} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+            className="btn-primary flex items-center gap-1.5 h-[38px]">
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Network className="h-4 w-4" />}
+            <span className="text-[10px]">Trace Lineage</span>
+          </motion.button>
         </div>
+        {error && <p className="text-[10px] text-red-400 font-mono mt-2">{error}</p>}
+      </div>
 
+      <AnimatePresence mode="wait">
         {loading ? (
-          <div className="flex-1 flex flex-col items-center justify-center py-20 text-zinc-500">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            <span className="text-xs mt-2 font-mono">Resolving metadata lineage nodes...</span>
-          </div>
-        ) : graphData ? (
-          <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-6 items-center py-10 relative">
-            {/* Columns representing upstream, target, downstream */}
-            
-            {/* 1. Upstream Nodes */}
-            <div className="space-y-4 flex flex-col items-center">
-              <span className="text-[9px] text-zinc-500 uppercase tracking-widest font-mono border-b border-zinc-800 pb-1 w-full text-center">
-                Upstream (Sources)
-              </span>
-              {graphData.nodes.filter(n => n.group === 'upstream').map((node) => (
-                <div 
-                  key={node.id}
-                  className={`bg-[#0c0c0e]/80 border ${getSeverityBorder(node.risk_score)} w-64 p-3 rounded-lg text-xs transition-all hover:bg-zinc-800/20`}
-                >
-                  <div className="flex justify-between items-center mb-1.5">
-                    <span className="text-zinc-400 font-semibold font-mono truncate max-w-[150px]">{node.name}</span>
-                    <span>{getPlatformIcon(node.id.includes('postgres') ? 'postgres' : 'snowflake')}</span>
-                  </div>
-                  <div className="flex justify-between items-center text-[9px] text-zinc-500">
-                    <span>Threat weight: {Math.round(node.risk_score * 100)}%</span>
-                  </div>
-                </div>
-              ))}
-              {graphData.nodes.filter(n => n.group === 'upstream').length === 0 && (
-                <span className="text-xs text-zinc-600 italic">No upstreams tracked.</span>
-              )}
-            </div>
-
-            {/* 2. Central Target Node */}
-            <div className="flex flex-col items-center py-4 bg-zinc-900/10 border border-zinc-800/40 p-4 rounded-xl shadow-inner">
-              <span className="text-[9px] text-zinc-500 uppercase tracking-widest font-mono border-b border-zinc-800 pb-1 w-full text-center mb-4">
-                Inspection Entity
-              </span>
-              {graphData.nodes.filter(n => n.group === 'target').map((node) => (
-                <div 
-                  key={node.id}
-                  className="bg-zinc-950 border-2 border-primary w-64 p-4 rounded-lg text-xs shadow-2xl relative glow-indigo"
-                >
-                  <div className="absolute -top-2 -right-2 bg-indigo-950 text-indigo-400 border border-indigo-800 h-5 w-5 rounded-full flex items-center justify-center font-mono text-[9px] font-bold">
-                    ★
-                  </div>
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="text-zinc-200 font-bold font-mono truncate max-w-[155px]" title={node.id}>
-                      {node.name}
-                    </span>
-                    <span>❄️</span>
-                  </div>
-                  <p className="text-[10px] text-zinc-500 font-mono truncate">{node.id}</p>
-                </div>
-              ))}
-            </div>
-
-            {/* 3. Downstream Nodes */}
-            <div className="space-y-4 flex flex-col items-center">
-              <span className="text-[9px] text-zinc-500 uppercase tracking-widest font-mono border-b border-zinc-800 pb-1 w-full text-center">
-                Downstream (Consumers)
-              </span>
-              {graphData.nodes.filter(n => n.group === 'downstream').map((node) => (
-                <div 
-                  key={node.id}
-                  className={`bg-[#0c0c0e]/80 border ${getSeverityBorder(node.risk_score)} w-64 p-3 rounded-lg text-xs transition-all hover:bg-zinc-800/20`}
-                >
-                  <div className="flex justify-between items-center mb-1.5">
-                    <span className="text-zinc-400 font-semibold font-mono truncate max-w-[150px]">{node.name}</span>
-                    <span>{getPlatformIcon(node.name.includes('dashboard') ? 'tableau' : 'snowflake')}</span>
-                  </div>
-                  <div className="flex justify-between items-center text-[9px]">
-                    <span className="text-zinc-500">Threat weight: {Math.round(node.risk_score * 100)}%</span>
-                    {node.risk_score >= 0.8 && (
-                      <span className="text-red-400 flex items-center space-x-0.5 animate-pulse font-mono font-bold text-[8px] uppercase">
-                        <ShieldAlert className="h-3 w-3" />
-                        <span>High Risk</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-          </div>
+          <motion.div key="loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="glass-panel rounded-xl p-12 flex flex-col items-center justify-center">
+            <Loader2 className="h-8 w-8 text-primary animate-spin mb-3" />
+            <p className="text-xs text-zinc-500">Tracing lineage through DataHub metadata graph...</p>
+          </motion.div>
+        ) : !graphData ? (
+          <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="glass-panel rounded-xl p-12 text-center">
+            <Network className="h-8 w-8 text-zinc-700 mx-auto mb-3" />
+            <p className="text-xs text-zinc-500">Enter a dataset URN and click "Trace Lineage" to explore the DataHub metadata graph.</p>
+          </motion.div>
         ) : (
-          <div className="flex-1 flex items-center justify-center text-xs text-zinc-500 italic">
-            Enter a URN above and click Trace Lineage.
-          </div>
-        )}
+          <motion.div key="data" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+            className="glass-panel p-5 rounded-xl">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-3">
+                <h4 className="text-[9px] text-zinc-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                  <ArrowRight className="h-3 w-3 rotate-180 text-blue-400" />
+                  Upstream Sources
+                </h4>
+                {(graphData.nodes || []).filter((n: any) => n.direction === 'upstream').map((node: any, i: number) => (
+                  <GraphNode key={node.urn || i} node={node} onSelect={selectNode} index={i} />
+                ))}
+                {!(graphData.nodes || []).some((n: any) => n.direction === 'upstream') && (
+                  <p className="text-[10px] text-zinc-600 font-mono">No upstream sources found</p>
+                )}
+              </div>
 
-        <div className="border-t border-zinc-800 pt-4 flex justify-between items-center text-[10px] text-zinc-500">
-          <span>Metadata Source: DataHub GraphQL</span>
-          <span>Depth Limit: 3 steps</span>
-        </div>
-      </div>
+              <div className="space-y-3">
+                <h4 className="text-[9px] text-zinc-300 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                  <Database className="h-3 w-3 text-primary" />
+                  Target Dataset
+                </h4>
+                <div className="bg-zinc-900/60 border border-primary/30 rounded-lg p-3.5 shadow-sm shadow-primary/10">
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="h-5 w-5 rounded bg-zinc-800 flex items-center justify-center text-[8px] font-mono text-zinc-400">DS</div>
+                    <span className="text-xs font-semibold text-zinc-200 font-mono truncate">
+                      {urn.split(',').slice(-2, -1)[0]?.replace('(', '') ?? urn.split(':').pop()}
+                    </span>
+                  </div>
+                  <p className="text-[8px] text-zinc-600 font-mono truncate">{urn}</p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <h4 className="text-[9px] text-zinc-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                  <ArrowRight className="h-3 w-3 text-red-400" />
+                  Downstream Impact
+                </h4>
+                {(graphData.nodes || []).filter((n: any) => n.direction === 'downstream').map((node: any, i: number) => (
+                  <GraphNode key={node.urn || i} node={node} onSelect={selectNode} index={i} />
+                ))}
+                {!(graphData.nodes || []).some((n: any) => n.direction === 'downstream') && (
+                  <p className="text-[10px] text-zinc-600 font-mono">No downstream dependencies found</p>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
+
+const GraphNode: React.FC<{ node: any; onSelect: (urn: string) => void; index: number }> = ({ node, onSelect, index }) => {
+  const platform = (node.platform || '').toLowerCase();
+  const platColor = platformColors[platform] || 'bg-zinc-800/60 text-zinc-400 border-zinc-700/40';
+
+  return (
+    <motion.button initial={{ opacity: 0, x: -5 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.03 }}
+      onClick={() => node.urn && onSelect(node.urn)}
+      className="w-full text-left bg-zinc-900/40 border border-zinc-800/40 rounded-lg p-3 hover:bg-zinc-900/60 hover:border-zinc-700/60 transition-all group">
+      <div className="flex items-center gap-2 mb-1">
+        <div className={`h-5 w-5 rounded flex items-center justify-center text-[7px] font-mono font-bold ${platColor}`}>
+          {node.type?.includes('ML') ? <BrainCircuit className="h-3 w-3" /> :
+           node.type?.includes('Dashboard') || node.type?.includes('Looker') ? <BarChart3 className="h-3 w-3" /> :
+           <Database className="h-3 w-3" />}
+        </div>
+        <span className="text-[11px] text-zinc-200 font-medium truncate group-hover:text-primary transition-colors">{node.name || 'Unknown'}</span>
+      </div>
+      <div className="flex items-center gap-2 text-[9px] text-zinc-500 font-mono">
+        <span>{node.type || 'Dataset'}</span>
+        <span>·</span>
+        <span>{node.platform}</span>
+        {node.impact_score !== undefined && (
+          <>
+            <span>·</span>
+            <span className={node.impact_score > 0.7 ? 'text-red-400' : 'text-amber-400'}>
+              Impact: {(node.impact_score * 100).toFixed(0)}%
+            </span>
+          </>
+        )}
+      </div>
+    </motion.button>
+  );
+};
+
 export default GraphExplorer;

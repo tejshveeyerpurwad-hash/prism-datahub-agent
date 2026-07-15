@@ -9,20 +9,34 @@ export default {
       colors: {
         background: "#09090b",
         foreground: "#fafafa",
-        card: "#18181b",
-        border: "#27272a",
         primary: "#6366f1",
-        accent: "#3f3f46",
-        risk: {
-          low: "#10b981",
-          medium: "#f59e0b",
-          high: "#ef4444",
-          critical: "#7f1d1d"
+        "primary-dark": "#4f46e5",
+        datahub: {
+          bg: "#0f172a",
+          border: "#1e293b",
+          text: "#94a3b8",
+          accent: "#3b82f6"
         }
       },
       fontFamily: {
-        sans: ["Inter", "sans-serif"],
-      }
+        sans: ["Inter", "system-ui", "sans-serif"],
+        mono: ["JetBrains Mono", "Fira Code", "monospace"],
+      },
+      animation: {
+        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+        'float': 'float 6s ease-in-out infinite',
+        'glow': 'glow 2s ease-in-out infinite alternate',
+      },
+      keyframes: {
+        float: {
+          '0%, 100%': { transform: 'translateY(0px)' },
+          '50%': { transform: 'translateY(-10px)' },
+        },
+        glow: {
+          '0%': { boxShadow: '0 0 20px rgba(99, 102, 241, 0.1)' },
+          '100%': { boxShadow: '0 0 40px rgba(99, 102, 241, 0.3)' },
+        },
+      },
     },
   },
   plugins: [],
