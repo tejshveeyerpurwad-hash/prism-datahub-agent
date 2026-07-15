@@ -34,7 +34,9 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [orgName, setOrgName] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [displayError, setDisplayError] = useState('');
@@ -91,6 +93,10 @@ export const LoginPage: React.FC = () => {
         if (!value) return 'Password is required';
         if (value.length < 8) return 'Must be at least 8 characters';
         return undefined;
+      case 'confirmPassword':
+        if (!value) return 'Please confirm your password';
+        if (value !== password) return 'Passwords do not match';
+        return undefined;
       default:
         return undefined;
     }
@@ -106,7 +112,10 @@ export const LoginPage: React.FC = () => {
     setDisplayError('');
     const errors: Record<string, string> = {};
     errors.email = validateField('email', email) || '';
-    if (isRegister) errors.username = validateField('username', username) || '';
+    if (isRegister) {
+      errors.username = validateField('username', username) || '';
+      errors.confirmPassword = validateField('confirmPassword', confirmPassword) || '';
+    }
     errors.password = validateField('password', password) || '';
     setFieldErrors(errors);
     if (Object.values(errors).some(Boolean)) return;
@@ -337,6 +346,38 @@ export const LoginPage: React.FC = () => {
                     {passwordStrength.errors.length === 0 && passwordStrength.score >= 3 && (
                       <p className="text-[9px] text-emerald-500 font-mono flex items-center gap-1"><Check className="h-2.5 w-2.5" />Strong password</p>
                     )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Confirm Password */}
+              <AnimatePresence>
+                {isRegister && (
+                  <motion.div key="confirm-password" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                    <div className="relative">
+                      <label htmlFor="login-confirm-password" className={`absolute left-3.5 transition-all duration-200 pointer-events-none z-10 ${
+                        focusedField === 'confirm-password' || confirmPassword ? 'text-[9px] -top-2 bg-zinc-900 px-1 text-zinc-500' : 'text-xs text-zinc-500 top-3'
+                      }`}>Confirm Password</label>
+                      <div className="relative">
+                        <input id="login-confirm-password" type={showConfirmPassword ? 'text' : 'password'} value={confirmPassword}
+                          onChange={e => { setConfirmPassword(e.target.value); handleFieldChange('confirmPassword', e.target.value); }}
+                          onFocus={() => setFocusedField('confirm-password')} onBlur={() => setFocusedField(null)}
+                          placeholder={focusedField === 'confirm-password' ? 'Re-enter your password' : ''}
+                          autoComplete="new-password" disabled={loading} required
+                          aria-invalid={!!(submitted && fieldErrors.confirmPassword)}
+                          className={`w-full bg-zinc-900/80 border rounded-xl px-3.5 pt-5 pb-2 text-xs text-zinc-200 placeholder-zinc-600
+                            focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30 transition-all disabled:opacity-50
+                            ${submitted && fieldErrors.confirmPassword ? 'border-red-500/50' : 'border-zinc-700/50'}`} />
+                        <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
+                          aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'} tabIndex={-1}>
+                          {showConfirmPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        </button>
+                      </div>
+                      {submitted && fieldErrors.confirmPassword && (
+                        <p className="text-[10px] text-red-400 mt-1 font-mono flex items-center gap-1"><X className="h-3 w-3" />{fieldErrors.confirmPassword}</p>
+                      )}
+                    </div>
                   </motion.div>
                 )}
               </AnimatePresence>
