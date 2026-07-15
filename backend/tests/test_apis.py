@@ -155,3 +155,69 @@ def test_memory_search(client: TestClient):
     resp = client.get("/api/memory/search?query=test+query")
     assert resp.status_code == 200
     assert isinstance(resp.json(), list)
+
+
+def test_dashboard_trailing_incidents(client: TestClient):
+    resp = client.get("/api/dashboard/summary")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "trailing_incidents_7d" in data
+    assert isinstance(data["trailing_incidents_7d"], int)
+
+
+def test_end_to_end_incident_workflow(client: TestClient):
+    """End-to-end test of the critical incident workflow:
+    trigger → validate incident created → verify dashboard reflects it → cleanup.
+    """
+    # 1. Trigger incident
+    trigger_resp = client.post("/api/incidents/trigger", json={
+        "urn": "urn:li:dataset:(snowflake,db.public.orders,PROD)",
+        "alert_source": "E2E Test"
+    })
+    assert trigger_resp.status_code == 200
+    incident = trigger_resp.json()
+
+    assert incident["urn"].startswith("urn:li:dataset")
+    assert incident["status"] in ("investigating", "pending_approval", "success")
+    assert incident["severity"] in ("low", "medium", "high", "critical")
+    incident_id = incident["id"]
+    assert incident_id is not None
+
+    # 2. Verify incident appears in the incidents list
+    list_resp = client.get("/api/incidents")
+    assert list_resp.status_code == 200
+    list_data = list_resp.json()
+    assert isinstance(list_data["data"], list)
+    found = any(inc["id"] == incident_id for inc in list_data["data"])
+    assert found, "Triggered incident should appear in incidents list"
+
+    # 3. Verify dashboard summary returns all expected fields
+    dash_resp = client.get("/api/dashboard/summary")
+    assert dash_resp.status_code == 200
+    dash = dash_resp.json()
+    required_fields = [
+        "global_health_score", "active_risk_index", "monthly_saved_dollars",
+        "data_trust_score", "compliance_score", "mttr_minutes",
+        "trailing_incidents_7d", "total_incidents", "incident_funnel",
+    ]
+    for field in required_fields:
+        assert field in dash, f"Dashboard missing required field: {field}"
+
+    # 4. Verify audit log has entries for the incident
+    audit_resp = client.get("/api/dashboard/audits?limit=10")
+    assert audit_resp.status_code == 200
+    audit_data = audit_resp.json()
+    assert "total" in audit_data
+    assert "data" in audit_data
+
+    # 5. Verify risk heatmap returns data
+    heatmap_resp = client.get("/api/dashboard/risk-heatmap")
+    assert heatmap_resp.status_code == 200
+    heatmap = heatmap_resp.json()
+    assert isinstance(heatmap, list)
+
+    # 6. Verify scenario endpoint returns valid structure
+    scenario_resp = client.get("/api/scenario/scenario-status")
+    assert scenario_resp.status_code == 200
+    data = scenario_resp.json()
+    assert "status" in data

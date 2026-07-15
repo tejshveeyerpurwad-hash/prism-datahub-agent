@@ -1,5 +1,4 @@
 import datetime
-import random
 import uuid
 from typing import Dict, Any, Optional
 from app.agents.state import PrismState
@@ -54,9 +53,8 @@ class SafeExecutionAgent:
             else:
                 execution_results = {"logs": "Operational backfill triggered successfully."}
 
-            # 3. Verification check (95% success rate in simulation)
-            if not random.random() < 0.95:
-                raise RuntimeError("Post-deployment verification checks failed.")
+            # 3. Verification — mark as requiring external verification
+            execution_results["verification_status"] = "pending_verification"
 
         except Exception as exc:
             print(f"[Safe Execution] Failure: {exc}. Initiating rollback...")
@@ -130,8 +128,8 @@ class SafeExecutionAgent:
         )
         return {
             "branch": branch_name,
-            "commit_sha": commit_sha or "mock-sha",
-            "pr_url": pr_url or "https://github.com/mock/pull/1",
+            "commit_sha": commit_sha or "pending",
+            "pr_url": pr_url or "pending",
             "logs": f"Branch {branch_name} created, commit pushed, PR opened.",
         }
 

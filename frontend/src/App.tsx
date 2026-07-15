@@ -30,7 +30,7 @@ const DEFAULT_SUMMARY: DashboardSummary = {
   data_trust_score: 0,
   compliance_score: 0,
   mttr_minutes: 0,
-  predicted_failures_7d: 0,
+  trailing_incidents_7d: 0,
   total_incidents: 0,
   resolved_incidents: 0,
   failed_incidents: 0,
@@ -107,6 +107,7 @@ const AuthenticatedApp: React.FC = () => {
   const [triggering, setTriggering] = useState(false);
   const [processingApproval, setProcessingApproval] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(new Date());
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -123,10 +124,12 @@ const AuthenticatedApp: React.FC = () => {
       setSummary(summaryData);
       setHeatmapData(heatData);
       setBackendOnline(true);
-
+      setErrorMessage(null);
       setLastRefresh(new Date());
-    } catch {
+    } catch (e) {
+      console.error('Dashboard data load failed:', e);
       setBackendOnline(false);
+      setErrorMessage('Failed to load dashboard data. Retrying...');
     } finally {
       setLoading(false);
     }
@@ -140,11 +143,13 @@ const AuthenticatedApp: React.FC = () => {
 
   const handleTriggerScan = async (urn: string) => {
     setTriggering(true);
+    setErrorMessage(null);
     try {
       await api.triggerIncident(urn);
       setTimeout(() => loadData(), 2000);
-    } catch {
-      // error handled by api client
+    } catch (e) {
+      console.error('Trigger scan failed:', e);
+      setErrorMessage('Failed to trigger scan. Please try again.');
     } finally {
       setTriggering(false);
     }
@@ -152,11 +157,13 @@ const AuthenticatedApp: React.FC = () => {
 
   const handleDecideApproval = async (id: string, status: 'approved' | 'rejected', comments: string) => {
     setProcessingApproval(true);
+    setErrorMessage(null);
     try {
       await api.decideApproval(id, status, comments);
       await loadData();
-    } catch {
-      // error handled by api client
+    } catch (e) {
+      console.error('Approval decision failed:', e);
+      setErrorMessage('Failed to process approval. Please try again.');
     } finally {
       setProcessingApproval(false);
     }
@@ -178,6 +185,12 @@ const AuthenticatedApp: React.FC = () => {
       healthScore={summary.global_health_score}
       backendOnline={backendOnline}
     >
+      {errorMessage && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-red-950/90 border border-red-800/60 text-red-300 text-xs px-4 py-2 rounded-lg shadow-lg flex items-center space-x-2">
+          <span>{errorMessage}</span>
+          <button onClick={() => setErrorMessage(null)} className="text-red-400 hover:text-red-200 ml-2" aria-label="Dismiss error">&times;</button>
+        </div>
+      )}
       {activeTab === 'command-center' && (
         <CommandCenter />
       )}
@@ -266,12 +279,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({ summary, heatmapData, aud
       tooltip: 'Compliance posture based on PII violations, failed incidents, and governance coverage',
     },
     {
-      label: 'Predicted Failures',
-      value: `${summary.predicted_failures_7d}`,
-      subtitle: 'Forecast next 7 days',
+      label: '7-Day Incidents',
+      value: `${summary.trailing_incidents_7d}`,
+      subtitle: 'Incidents (trailing 7 days)',
       icon: TrendingDown,
-      color: summary.predicted_failures_7d <= 3 ? 'emerald' : summary.predicted_failures_7d <= 7 ? 'amber' : 'red',
-      tooltip: 'AI-predicted number of incidents in the next 7 days based on historical patterns',
+      color: summary.trailing_incidents_7d <= 3 ? 'emerald' : summary.trailing_incidents_7d <= 7 ? 'amber' : 'red',
+      tooltip: 'Number of incidents detected in the trailing 7-day window',
     },
   ];
 
@@ -291,7 +304,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ summary, heatmapData, aud
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-lg font-semibold text-zinc-100">Executive Intelligence</h1>
-          <p className="text-[10px] text-zinc-500 mt-0.5 font-mono">
+          <p className="text-[10px] text-zinc-400 mt-0.5 font-mono">
             Last refreshed: {lastRefresh.toLocaleTimeString()} &middot; {backendOnline ? 'Live' : 'Connecting...'}
           </p>
         </div>
@@ -325,7 +338,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ summary, heatmapData, aud
                   <span className="text-lg font-bold font-mono text-zinc-100 leading-tight">{card.value}</span>
                 </div>
               </div>
-              <p className="text-[9px] text-zinc-600 font-mono truncate">{card.subtitle}</p>
+              <p className="text-[9px] text-zinc-500 font-mono truncate">{card.subtitle}</p>
             </div>
           );
         })}
@@ -400,7 +413,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ summary, heatmapData, aud
               <span className="text-zinc-500">Data Trust:</span>{' '}
               <span className="text-zinc-300">{summary.data_trust_score}%</span> score
             </p>
-            <p className="text-zinc-700 pt-1">
+            <p className="text-zinc-500 pt-1">
               PRISM monitors DataHub schemas, lineage graphs, and data drift across Snowflake, dbt, Postgres, and Tableau assets.
             </p>
           </div>

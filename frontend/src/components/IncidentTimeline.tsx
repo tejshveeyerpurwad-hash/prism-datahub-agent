@@ -72,9 +72,11 @@ export const IncidentTimeline: React.FC<IncidentTimelineProps> = ({
             <button
               onClick={() => { if (newUrn) { onTriggerScan(newUrn); setNewUrn(''); } }}
               disabled={isTriggering || !newUrn}
+              aria-label="Trigger scan"
               className="bg-primary hover:bg-primary/80 disabled:opacity-50 text-white text-xs font-medium px-3 py-2 rounded-lg transition-all flex items-center space-x-1"
             >
-              {isTriggering ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
+              {isTriggering ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Zap className="h-3.5 w-3.5" aria-hidden="true" />}
+              <span>Scan</span>
             </button>
           </div>
           {/* Quick URN shortcuts */}
@@ -187,10 +189,12 @@ const IncidentDetail: React.FC<{ incident: Incident }> = ({ incident: inc }) => 
       </div>
 
       {/* Tabs */}
-      <div className="flex space-x-1 border-b border-zinc-800/60 pb-3">
+      <div className="flex space-x-1 border-b border-zinc-800/60 pb-3" role="tablist" aria-label="Incident detail tabs">
         {([['observe', 'Anomalies'], ['rca', 'Root Cause'], ['predict', 'Prediction'], ['repair', 'Repair Plan']] as const).map(([id, label]) => (
           <button
             key={id}
+            role="tab"
+            aria-selected={tab === id}
             onClick={() => setTab(id)}
             className={`text-[10px] font-medium px-3 py-1.5 rounded-md transition-colors ${tab === id ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
           >
@@ -287,7 +291,7 @@ const IncidentDetail: React.FC<{ incident: Incident }> = ({ incident: inc }) => 
 
 const SectionHeader: React.FC<{ icon: React.FC<{ className?: string }>; color: string; label: string }> = ({ icon: Icon, color, label }) => (
   <div className={`flex items-center space-x-2 text-xs font-semibold uppercase tracking-wider mb-3 ${color}`}>
-    <Icon className="h-3.5 w-3.5" />
+    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
     <span>{label}</span>
   </div>
 );

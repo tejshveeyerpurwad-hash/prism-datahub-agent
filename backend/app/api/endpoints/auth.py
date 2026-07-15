@@ -292,8 +292,8 @@ def logout(request: Request, db: Session = Depends(get_db)):
                     resource_id=str(user.id),
                     resource_type="user",
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("Logout error (non-fatal): %s", e)
     return {"status": "success", "message": "Signed out successfully"}
 
 
@@ -508,5 +508,6 @@ def validate_session(request: Request, db: Session = Depends(get_db)):
             "session_age_seconds": round(session_age),
             "expires_at": datetime.fromtimestamp(payload["exp"], tz=timezone.utc).isoformat(),
         }
-    except Exception:
-        return {"valid": False, "message": "Session expired. Please sign in again."}
+    except Exception as e:
+        logger.warning("Session validation error: %s", e)
+        return {"valid": False, "message": "Session validation failed."}

@@ -135,7 +135,8 @@ def readiness_probe():
         db.execute(__import__("sqlalchemy").text("SELECT 1"))
         db.close()
         db_ok = True
-    except Exception:
+    except Exception as e:
+        logger.warning("Readiness probe failed: %s", e)
         db_ok = False
     return {
         "status": "ready" if db_ok else "not_ready",

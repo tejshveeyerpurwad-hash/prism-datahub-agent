@@ -3,7 +3,6 @@ version: '3.8'
 services:
   db:
     image: ankane/pgvector:latest
-    container_name: prism-db
     environment:
       POSTGRES_USER: prism
       POSTGRES_PASSWORD: prism_password
@@ -11,52 +10,39 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U prism -d prism_db"]
-      interval: 5s
+      test: pg_isready -U prism
+      interval: 10s
       timeout: 5s
       retries: 5
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    container_name: prism-redis
     ports:
       - "6379:6379"
     volumes:
-      - redis_data:/data
+      - redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      test: redis-cli ping
+      interval: 10s
+      timeout: 3s
+      retries: 3
     restart: unless-stopped
 
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: prism-backend
+    environment:
+      DATABASE_URL: postgresql://prism:prism_password@db:5432/prism_db
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: prism-dev-secret-change-in-production
+      OPENAI_API_KEY: mock-key
+      FRONTEND_URL: http://localhost:3000
     ports:
       - "8000:8000"
-    environment:
-      - DATABASE_URL=postgresql://prism:prism_password@db:5432/prism_db
-      - REDIS_URL=redis://redis:6379/0
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-mock-key}
-      - OPENAI_API_BASE=${OPENAI_API_BASE:-https://api.openai.com/v1}
-      - LLM_MODEL=${LLM_MODEL:-gpt-4-turbo}
-      - DATAHUB_GMS_URL=${DATAHUB_GMS_URL:-http://localhost:8080}
-      - DATAHUB_GMS_TOKEN=${DATAHUB_GMS_TOKEN:-}
-      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-prism-dev-secret-change-in-production}
-      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
-      - TEAMS_WEBHOOK_URL=${TEAMS_WEBHOOK_URL:-}
-      - SMTP_HOST=${SMTP_HOST:-}
-      - SMTP_PORT=${SMTP_PORT:-587}
-      - SMTP_USER=${SMTP_USER:-}
-      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
-      - SMTP_FROM=${SMTP_FROM:-noreply@prism.ai}
     depends_on:
       db:
         condition: service_healthy
@@ -68,15 +54,14 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: prism-frontend
-    ports:
-      - "5173:5173"
     environment:
-      - VITE_API_URL=http://localhost:8000
+      VITE_API_URL: http://localhost:8000
+    ports:
+      - "3000:80"
     depends_on:
       - backend
     restart: unless-stopped
 
 volumes:
-  postgres_data:
-  redis_data:
+  pgdata:
+  redis-data:

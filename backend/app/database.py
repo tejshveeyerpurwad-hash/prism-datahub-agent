@@ -43,7 +43,8 @@ def init_db():
     try:
         db.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
         db.commit()
-    except Exception:
+    except Exception as e:
+        logger.warning("pgvector extension not available (non-fatal): %s", e)
         db.rollback()
     finally:
         db.close()

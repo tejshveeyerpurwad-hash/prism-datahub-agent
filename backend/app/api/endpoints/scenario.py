@@ -4,7 +4,7 @@ import random
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional
 
-from fastapi import APIRouter, Depends, BackgroundTasks
+from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -379,12 +379,11 @@ def scenario_status(db: Session = Depends(get_db)):
 @router.post("/approve-scenario/{incident_id}")
 def approve_scenario(incident_id: str, db: Session = Depends(get_db)):
     """Simulates approving the scenario — executes the rollback and writes outcomes."""
-    import uuid
     from app.models.webhook import EventLog
 
     incident = db.query(Incident).filter(Incident.id == uuid.UUID(incident_id)).first()
     if not incident:
-        return {"error": "Incident not found"}
+        raise HTTPException(status_code=404, detail="Incident not found")
 
     approval = db.query(Approval).filter(
         Approval.incident_id == incident.id,
@@ -408,8 +407,8 @@ def approve_scenario(incident_id: str, db: Session = Depends(get_db)):
         "executed_at": datetime.now(timezone.utc).isoformat(),
         "verified": True,
         "verification_method": "DataHub schema assertion — `amount` type restored to NUMBER(10,2)",
-        "downtime_seconds": 187,
-        "revenue_saved": 24500 * (43 - 3.1) / 60,
+        "downtime_seconds": 180,
+        "revenue_saved": 24500 * (43 - 3.1) / 60,  # $24,500/min revenue impact × 39.9 min saved
     }
 
     # Write outcome to DataHub (mock)

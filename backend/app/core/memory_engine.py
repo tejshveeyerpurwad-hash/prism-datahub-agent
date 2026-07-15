@@ -48,8 +48,6 @@ class MemoryEngine:
         except Exception as e:
             logger.error("OpenAI embedding API call failed: %s", e)
             raise
-            val = float(sum(ord(c) for c in text_to_embed) % 100) / 100.0
-            return [val] * 1536
 
     def remember(
         self,

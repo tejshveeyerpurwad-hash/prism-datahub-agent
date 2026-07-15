@@ -1,24 +1,25 @@
+import logging
 from typing import Dict, Any, List
 from app.agents.state import PrismState
 from app.core.memory_engine import memory_engine
 from app.core.datahub_client import datahub_client
 
+logger = logging.getLogger("prism.agent.investigator")
+
 class RootCauseInvestigator:
-    """
-    Root Cause Investigator Agent:
-    Diagnoses underlying problems by comparing historical database state schemas,
-    checking previous memory entries, and outputting actionable incident causes.
-    """
     async def run(self, state: PrismState) -> Dict[str, Any]:
         print("[Investigator] Initiating root cause analysis (RCA)...")
-        
+
         anomalies = state.get("anomalies", [])
         target_urn = state["target_urn"]
-        
-        # 1. Search semantic memory for similar past issues
+
         query_terms = " ".join([a.get("message", "") for a in anomalies])
-        similar_cases = memory_engine.search(query_terms, limit=2)
-        
+        similar_cases = []
+        try:
+            similar_cases = memory_engine.search(query_terms, limit=2)
+        except Exception as e:
+            logger.warning("[Investigator] Memory search failed: %s", e)
+
         memories_found = []
         for case in similar_cases:
             memories_found.append({
@@ -26,13 +27,12 @@ class RootCauseInvestigator:
                 "content": case["content"],
                 "similarity": case["similarity"]
             })
-            
-        # 2. Formulate diagnostic conclusions
+
         root_causes = []
         for anomaly in anomalies:
             anomaly_type = anomaly.get("type", "")
             field = anomaly.get("field", "")
-            
+
             if anomaly_type == "SCHEMA_DRIFT":
                 root_causes.append({
                     "issue": "Upstream schema alteration",
@@ -54,8 +54,7 @@ class RootCauseInvestigator:
                     "reasoning": "Upstream ingestion job did not complete successfully or loaded partial transaction batch records.",
                     "mitigation_ref": "Trigger ingestion retry or backfill."
                 })
-                
-        # If past memory suggested a resolution, append it
+
         if memories_found:
             root_causes.append({
                 "issue": f"Known Incident Pattern: {memories_found[0]['topic']}",
@@ -63,7 +62,7 @@ class RootCauseInvestigator:
                 "reasoning": f"Historical record match: {memories_found[0]['content']}",
                 "mitigation_ref": "Apply indexed repair strategy from Enterprise Memory."
             })
-            
+
         print(f"[Investigator] RCA finished. Generated {len(root_causes)} diagnosis entries.")
         return {
             "root_causes": root_causes,

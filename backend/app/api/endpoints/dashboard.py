@@ -38,29 +38,28 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
         if count > 0:
             mttr_minutes = round(total_time / count, 1)
 
-    # Data trust score based on actual resolution data
     resolution_rate = round((resolved / max(total, 1) * 100), 1)
-    data_trust_score = round(resolution_rate * 0.7, 1)
+    data_trust_score = resolution_rate
 
-    # Cost savings: estimated from resolved incidents at $450/incident average
+    # Cost savings estimate based on resolved incidents at industry avg $450/incident
     avg_cost_per_incident = 450.0
     total_savings = round(resolved * avg_cost_per_incident, 2)
 
-    # Compliance score based on actual violations
+    # Compliance score: starts at 100, penalized by PII violations and failures
     pii_violations = 0
     incidents_list = db.query(Incident).all()
     for inc in incidents_list:
         anomalies = inc.anomalies or []
         for anomaly in anomalies:
-            if "pii" in anomaly.get("message", "").lower():
+            msg = anomaly.get("message", "").lower()
+            if any(kw in msg for kw in ["pii", "phone", "ssn", "email", "password"]):
                 pii_violations += 1
     compliance_score = round(max(0, 100 - (pii_violations * 5) - (failed * 2)), 1)
 
-    # Downtime prediction based on trailing 7-day trend
-    incidents_7d = db.query(Incident).filter(
+    # Trailing 7-day incident count (not a prediction — actual count)
+    trailing_incidents_7d = db.query(Incident).filter(
         Incident.created_at >= now - timedelta(days=7)
     ).count()
-    predicted_failures_7d = max(0, incidents_7d)
 
     return {
         "global_health_score": round(resolution_rate, 1),
@@ -70,7 +69,7 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
         "data_trust_score": data_trust_score,
         "compliance_score": compliance_score,
         "mttr_minutes": mttr_minutes,
-        "predicted_failures_7d": predicted_failures_7d,
+        "trailing_incidents_7d": trailing_incidents_7d,
         "total_incidents": total,
         "resolved_incidents": resolved,
         "failed_incidents": failed,
@@ -141,7 +140,6 @@ def get_audit_trail(
 
 @router.get("/kpi-history")
 def get_kpi_history(db: Session = Depends(get_db), days: int = Query(30, ge=1, le=365)):
-    from datetime import timedelta
     now = datetime.now(timezone.utc)
     start = now - timedelta(days=days)
     incidents_in_range = (

@@ -95,7 +95,7 @@ export interface DashboardSummary {
   data_trust_score: number;
   compliance_score: number;
   mttr_minutes: number;
-  predicted_failures_7d: number;
+  trailing_incidents_7d: number;
   total_incidents: number;
   resolved_incidents: number;
   failed_incidents: number;
